@@ -27,7 +27,7 @@ class Category:
     area: str         # Bereich in der Anlage EÜR (Bezeichnung wie im Formular, ohne Zeilennummer – die wechselt jährlich)
     hint: str = ""
     kind: str = ""    # km / afa / bewirtung / gwg
-    skr03: str = ""   # DATEV-Standardkonto (Orientierung für die Steuerberatung)
+    skr03: str = ""   # DATEV-Standardkonto (geprüft gegen DATEV-Kontenrahmen 2026, Art.-Nr. 11174 / 11175)
     skr04: str = ""   # derzeit nicht angezeigt: der DATEV-Export arbeitet mit SKR03
 
     @property
@@ -46,7 +46,8 @@ CATEGORIES: list[Category] = [
     Category("fremdleistung", "Fremdleistungen, Subunternehmer", "Bezogene Fremdleistungen",
              "Arbeiten, die ein anderer Betrieb für Ihre Kundenaufträge erledigt", skr03="3100", skr04="5900"),
     Category("personal", "Personal, Aushilfen, Minijob", "Ausgaben für eigenes Personal",
-             "Löhne und Abgaben (z.B. an die Minijob-Zentrale); nicht für Ihre eigene Arbeit", skr03="4190", skr04="6030"),
+             "Löhne und Abgaben, nicht für Ihre eigene Arbeit. Minijob: Löhne SKR03 4195, Abgaben an die "
+             "Minijob-Zentrale SKR03 4144", skr03="4190", skr04="6030"),
     Category("afa", "Anschaffung über 800 € netto", "Abschreibung (AfA) auf bewegliche Wirtschaftsgüter",
              "z.B. Laptop, Maschine, Werkzeug – wird über die Nutzungsdauer verteilt", kind="afa", skr03="4830", skr04="6220"),
     Category("gwg", "Anschaffung bis 800 € netto", "Geringwertige Wirtschaftsgüter (Sofortabzug)",
@@ -64,7 +65,8 @@ CATEGORIES: list[Category] = [
     Category("miete_geraete", "Miete / Leasing von Geräten, Maschinen", "Miete / Leasing für bewegliche Wirtschaftsgüter (ohne Kfz)",
              "z.B. Leihmaschine, Kopierer-Leasing", skr03="4960", skr04="6835"),
     Category("beitraege", "Versicherungen, Beiträge, Gebühren", "Beiträge, Gebühren, Abgaben und Versicherungen (ohne solche für Gebäude und Kfz)",
-             "z.B. Betriebshaftpflicht, Kammer, Verband, Genehmigungen; keine privaten Versicherungen", skr03="4360", skr04="6400"),
+             "z.B. Betriebshaftpflicht, Kammer, Verband, Genehmigungen; keine privaten Versicherungen. "
+             "Beiträge (Kammer, Verband): SKR03 4380", skr03="4360", skr04="6400"),
     Category("werbung", "Werbung, Anzeigen, Website", "Werbekosten (z.B. Inserate, Werbespots, Plakate)",
              "z.B. Flyer, Anzeigen, Werbeschilder, Website-Erstellung", skr03="4600", skr04="6600"),
     Category("uebrige", "Sonstiges: Büro, Porto, Software, Kontogebühren", "Übrige unbeschränkt abziehbare Betriebsausgaben",
@@ -76,7 +78,8 @@ CATEGORIES: list[Category] = [
     Category("verpflegung", "Verpflegungspauschale (Dienstreise)", "Verpflegungsmehraufwendungen",
              "Pauschale 14 € ab 8 Stunden Abwesenheit, 28 € für volle Tage; keine Restaurantbelege", skr03="4674", skr04="6674"),
     Category("homeoffice", "Homeoffice-Pauschale / Arbeitszimmer", "Arbeitszimmer / Homeoffice-Pauschale",
-             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr", skr03="4288", skr04="6348"),
+             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr. Häusliches Arbeitszimmer: SKR03 4288",
+             skr03="4287", skr04="6347"),
     Category("kfz", "Kosten betriebliches Fahrzeug", "Kfz-Kosten (betriebliches Fahrzeug)",
              "Treibstoff, Versicherung, Steuer, Reparatur", skr03="4500", skr04="6500"),
     Category("fahrt", "Fahrten mit Privat-Pkw (km)", "Fahrtkosten mit privatem Fahrzeug (Kilometerpauschale)",

@@ -231,6 +231,10 @@ def test_full_category_list_with_accounts():
     for c in expenses.CATEGORIES:
         assert re.fullmatch(r"[34]\d{3}", c.skr03) and re.fullmatch(r"[56]\d{3}", c.skr04), c.key
     assert expenses.CAT["waren"].accounts == "SKR03 3200"
+    # Stichproben gegen DATEV-Kontenrahmen 2026 (SKR03 Art.-Nr. 11174, SKR04 Art.-Nr. 11175)
+    assert (expenses.CAT["homeoffice"].skr03, expenses.CAT["homeoffice"].skr04) == ("4287", "6347")  # Tagespauschale
+    assert "4288" in expenses.CAT["homeoffice"].hint                                                  # Arbeitszimmer
+    assert "4195" in expenses.CAT["personal"].hint and "4380" in expenses.CAT["beitraege"].hint
     assert expenses.Category("x", "x", "x").accounts == ""
 
 
