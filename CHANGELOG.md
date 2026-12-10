@@ -5,6 +5,20 @@ automatisch als Beschreibung übernommen. Neue Einträge zuerst unter `## [Unver
 
 ## [Unveröffentlicht]
 
+## [2.6.0] – 2026-12-10
+
+- Ausgaben: alle für Kleinunternehmer wichtigen Bereiche der Anlage EÜR als Kategorie, neu u. a. „Wareneinkauf,
+  Handelsware, Material“, Personal/Minijob, Steuer- und Rechtsberatung, Miete/Leasing von Geräten, Versicherungen und
+  Beiträge, Werbung sowie Verpflegungspauschale; Reihenfolge wie im Formular. Jede Kategorie zeigt ihr DATEV-Konto
+  (SKR03, geprüft gegen den DATEV-Kontenrahmen 2026). Bisher erfasste Ausgaben bleiben unverändert
+- EÜR-Werte zusätzlich als PDF mit Briefkopf, Konten, Summen und allen Ausgaben des Jahres; auch Excel enthält die Konten
+- Übersicht: Umsatz je Monat im Vergleich zum Vorjahr, Hochrechnung bis Jahresende (ab dem 60. Tag) und frühe
+  Warnung, wenn die Hochrechnung über einer Kleinunternehmergrenze liegt
+- Logo im Briefkopf: verdeckt bei hohen oder quadratischen Logos nicht mehr die Anschrift. Neu in Einstellungen →
+  Firma: Größe klein/mittel/groß, „weiße Ränder abschneiden“ und „Muster-PDF anzeigen“ (zeigt die Wirkung auch
+  ungespeicherter Einstellungen)
+- Bankimport ordnet Steuerberatung und Versicherungen/Beiträge den neuen Kategorien zu
+
 ## [2.5.0] – 2026-11-28
 
 - Platzhalter: beim Tippen von „{“ öffnet sich eine Auswahlliste (Belegtexte, Textbausteine, E-Mail-Vorlagen) –
