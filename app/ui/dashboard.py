@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLay
 
 from app.db.database import get_setting, profile
 from app.money import fmt_date, fmt_eur
-from app.services import kleinunternehmer, payments
+from app.services import kleinunternehmer, payments, statistics
 from app.ui import theme
 from app.ui.common import Ctx, button, item, make_table, page_title
 from app.ui.widgets import EnergyScale
@@ -73,6 +73,29 @@ class Dashboard(QWidget):
                 sl.addWidget(sep)
         lay.addWidget(strip)
 
+        # Umsatz je Monat (Zahlungseingänge) mit Vorjahr und Hochrechnung
+        rev = QFrame()
+        rev.setObjectName("card")
+        rl = QGridLayout(rev)
+        rl.setContentsMargins(18, 14, 18, 14)
+        rl.setHorizontalSpacing(10)
+        rl.addWidget(_section("Umsatz je Monat (Zahlungseingänge)"), 0, 0, 1, 14)
+        for i, m in enumerate(statistics.MONTHS_SHORT + ["Summe"]):
+            h = QLabel(m)
+            h.setObjectName("kpiLabel")
+            rl.addWidget(h, 1, i + 1, alignment=Qt.AlignRight)
+        self.rev_year_lbls = [QLabel(), QLabel()]
+        self.rev_cells = [[QLabel() for _ in range(13)] for _ in range(2)]
+        for r in range(2):
+            rl.addWidget(self.rev_year_lbls[r], 2 + r, 0)
+            for i, cell in enumerate(self.rev_cells[r]):
+                rl.addWidget(cell, 2 + r, i + 1, alignment=Qt.AlignRight)
+        self.rev_proj = QLabel()
+        self.rev_proj.setObjectName("muted")
+        self.rev_proj.setWordWrap(True)
+        rl.addWidget(self.rev_proj, 4, 0, 1, 14)
+        lay.addWidget(rev)
+
         # Kleinunternehmergrenzen
         ku = QFrame()
         ku.setObjectName("card")
@@ -134,6 +157,8 @@ class Dashboard(QWidget):
         self.k_rev.setText(fmt_eur(rev))
         self.k_drafts.setText(str(con.execute("SELECT COUNT(*) FROM document WHERE status='entwurf'").fetchone()[0]))
 
+        self._reload_revenue()
+
         st = kleinunternehmer.status(con)
         basis = "Zahlungseingänge" if st.basis == "ist" else "berechnete Umsätze"
         self.ku_prev_lbl.setText(f"Vorjahr {y - 1}, {basis}")
@@ -143,7 +168,7 @@ class Dashboard(QWidget):
         self.ku_curr.set_values(st.curr_year_cents, st.limit_prev_cents,
                                 "Gründungsjahr: diese Grenze gilt schon jetzt" if st.founded_this_year else
                                 f"Sofortgrenze im laufenden Jahr: {fmt_eur(st.limit_curr_cents).replace(',00 €', ' €')}")
-        warns = st.warnings()
+        warns = st.warnings() + kleinunternehmer.projection_warnings(st)
         if get_setting(con, "tax.mode") != "kleinunternehmer":
             self.ku_warn.setObjectName("ok")
             self.ku_warn.setText("Regelbesteuerung ist eingestellt (eingeschränkt unterstützt, siehe Einstellungen → "
@@ -183,3 +208,26 @@ class Dashboard(QWidget):
                                     "oder unter Export & Sicherung.")
         self.backup_lbl.style().unpolish(self.backup_lbl)
         self.backup_lbl.style().polish(self.backup_lbl)
+
+    def _reload_revenue(self):
+        rs = statistics.revenue_stats(self.ctx.con)
+
+        def short(cents: int) -> str:
+            return fmt_eur(cents).replace(",00 €", " €") if cents else "–"
+
+        for r, (year, months) in enumerate([(rs.year - 1, rs.prev_months), (rs.year, rs.months)]):
+            self.rev_year_lbls[r].setText(str(year))
+            self.rev_year_lbls[r].setObjectName("muted" if r == 0 else "")
+            for i, cents in enumerate(months + [sum(months)]):
+                future = r == 1 and i < 12 and i + 1 > rs.current_month
+                cell = self.rev_cells[r][i]
+                cell.setText("" if future else short(cents))
+                cell.setStyleSheet(f"color: {theme.INK_2};" if r == 0 else ("font-weight: 600;" if i == 12 else ""))
+        if rs.projection_cents is None:
+            self.rev_proj.setText(f"Eine Hochrechnung bis Jahresende gibt es ab dem {statistics.MIN_DAYS_FOR_PROJECTION}. Tag "
+                                  "des Jahres (vorher ist sie zu ungenau).")
+        else:
+            self.rev_proj.setText(
+                f"Hochrechnung für {rs.year}: etwa {fmt_eur(rs.projection_cents)} (linear aus den bisherigen "
+                f"Zahlungseingängen). Vorjahr gesamt: {fmt_eur(rs.prev_total_cents)}, bis Ende "
+                f"{GERMAN_MONTHS[rs.current_month - 1]}: {fmt_eur(rs.prev_same_period_cents)}.")

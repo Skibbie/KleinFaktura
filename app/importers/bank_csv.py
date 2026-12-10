@@ -38,8 +38,9 @@ RULES = [
     ("kfz", r"aral|shell|esso|jet |total|tankstelle|star tank|avia|kfz-steuer|huk|kfz"),
     ("reise", r"deutsche bahn|db vertrieb|db fernverkehr|flixbus|hotel|booking\.com|hrs"),
     ("fortbildung", r"seminar|akademie|fortbildung|schulung|weiterbildung|geg-|dena|bafa.*schulung"),
-    ("uebrige", r"microsoft|adobe|google|ionos|strato|versicherung|haftpflicht|"
-                r"kammer|verband|gebühr|kontoführung|porto|deutsche post|dhl|amazon|büro"),
+    ("beratung", r"steuerberat|rechtsanwalt|kanzlei|buchhaltung|lohnbüro"),
+    ("beitraege", r"versicherung|haftpflicht|handwerkskammer|ihk|kammer|verband|berufsgenossenschaft"),
+    ("uebrige", r"microsoft|adobe|google|ionos|strato|gebühr|kontoführung|porto|deutsche post|dhl|amazon|büro"),
 ]
 
 SKIP_PATTERNS = r"miete privat|lohn|gehalt|finanzamt|einkommensteuer|krankenkasse|rundfunk|privat"

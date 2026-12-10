@@ -73,6 +73,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "company.bic": "",
     "company.bank": "",
     "company.logo": "",  # leer = assets/logo.jpg
+    "company.logo_size": "mittel",  # klein / mittel / gross (siehe pdf_invoice.LOGO_SIZES)
+    "company.logo_trim": "0",       # 1 = weiße/transparente Ränder des Logos abschneiden
     # Steuer
     "tax.mode": "kleinunternehmer",  # kleinunternehmer / regel
     "tax.default_rate": "19",

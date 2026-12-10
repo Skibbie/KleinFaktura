@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from app import config
-from app.db.database import get_decimal_setting, row_to_dict, transaction
+from app.db.database import company, get_decimal_setting, get_setting, row_to_dict, transaction
 from app.money import to_decimal
 from app.services import audit
 
@@ -24,30 +24,63 @@ from app.services import audit
 class Category:
     key: str
     label: str        # Anzeige in der Erfassung
-    area: str         # Bereich in der Anlage EÜR (Bezeichnung wie im Formular, ohne Zeilennummer)
+    area: str         # Bereich in der Anlage EÜR (Bezeichnung wie im Formular, ohne Zeilennummer – die wechselt jährlich)
     hint: str = ""
     kind: str = ""    # km / afa / bewirtung / gwg
+    skr03: str = ""   # DATEV-Standardkonto (Orientierung für die Steuerberatung)
+    skr04: str = ""   # derzeit nicht angezeigt: der DATEV-Export arbeitet mit SKR03
+
+    @property
+    def accounts(self) -> str:
+        """z.B. „SKR03 3200“ (leer ohne Kontenangabe) – passend zum DATEV-Export, der SKR03 verwendet."""
+        return f"SKR03 {self.skr03}" if self.skr03 else ""
 
 
+# Reihenfolge wie die Betriebsausgaben in der Anlage EÜR. Für Kleinunternehmer selten nötige Bereiche (Gebäude-AfA,
+# Sonderabschreibungen, Sammelposten, Schuldzinsen, Fahrten Wohnung–Betrieb) fehlen bewusst: dafür bitte die
+# Steuerberatung fragen. Schlüssel nie ändern – sie stehen in gespeicherten Ausgaben.
 CATEGORIES: list[Category] = [
-    Category("uebrige", "Software, Versicherung, Beiträge, Büro, Kontogebühren", "Übrige unbeschränkt abziehbare Betriebsausgaben",
-             "z.B. Software-Wartung, Berufshaftpflicht, Kammer/Verband, Porto, Büromaterial, Website"),
-    Category("telekom", "Telefon, Handy, Internet", "Aufwendungen für Telekommunikation", "nur betrieblicher Anteil"),
-    Category("fortbildung", "Fortbildung, Seminare", "Fortbildungskosten", "z.B. Fachseminar, Pflichtfortbildung"),
-    Category("fremdleistung", "Fremdleistungen, Subunternehmer", "Bezogene Fremdleistungen"),
-    Category("raum", "Miete Büro / Raumkosten", "Raumkosten und sonstige Grundstücksaufwendungen", "für ein eigenes Büro außerhalb der Wohnung"),
-    Category("homeoffice", "Homeoffice-Pauschale / Arbeitszimmer", "Arbeitszimmer / Homeoffice-Pauschale",
-             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr"),
-    Category("fahrt", "Fahrten mit Privat-Pkw (km)", "Fahrtkosten mit privatem Fahrzeug (Kilometerpauschale)",
-             "Neue Fahrten bitte im Reiter „Fahrten“ erfassen", kind="km"),
-    Category("kfz", "Kosten betriebliches Fahrzeug", "Kfz-Kosten (betriebliches Fahrzeug)", "Treibstoff, Versicherung, Reparatur"),
-    Category("reise", "Reisekosten (Bahn, Hotel, Verpflegung)", "Reisekosten (Übernachtung, Reisenebenkosten, ÖPNV)"),
-    Category("gwg", "Anschaffung bis 800 € netto", "Geringwertige Wirtschaftsgüter (Sofortabzug)",
-             "z.B. Messgerät, Software-Kauf, Bürostuhl", kind="gwg"),
+    Category("waren", "Wareneinkauf, Handelsware, Material", "Waren, Rohstoffe und Hilfsstoffe einschließlich der Nebenkosten",
+             "Ware zum Weiterverkauf und Material, das in Kundenaufträge eingeht (z.B. Reifen, Ersatzteile); "
+             "abziehbar im Jahr der Bezahlung, auch wenn die Ware noch auf Lager liegt", skr03="3200", skr04="5200"),
+    Category("fremdleistung", "Fremdleistungen, Subunternehmer", "Bezogene Fremdleistungen",
+             "Arbeiten, die ein anderer Betrieb für Ihre Kundenaufträge erledigt", skr03="3100", skr04="5900"),
+    Category("personal", "Personal, Aushilfen, Minijob", "Ausgaben für eigenes Personal",
+             "Löhne und Abgaben (z.B. an die Minijob-Zentrale); nicht für Ihre eigene Arbeit", skr03="4190", skr04="6030"),
     Category("afa", "Anschaffung über 800 € netto", "Abschreibung (AfA) auf bewegliche Wirtschaftsgüter",
-             "z.B. Laptop, Wärmebildkamera, Blower-Door – wird über die Nutzungsdauer verteilt", kind="afa"),
-    Category("bewirtung", "Bewirtung von Geschäftspartnern", "Bewirtungsaufwendungen", "nur 70 % abziehbar", kind="bewirtung"),
-    Category("geschenke", "Geschenke an Geschäftspartner", "Geschenke", "abziehbar bis 50 € je Empfänger und Jahr"),
+             "z.B. Laptop, Maschine, Werkzeug – wird über die Nutzungsdauer verteilt", kind="afa", skr03="4830", skr04="6220"),
+    Category("gwg", "Anschaffung bis 800 € netto", "Geringwertige Wirtschaftsgüter (Sofortabzug)",
+             "z.B. Messgerät, Software-Kauf, Bürostuhl", kind="gwg", skr03="4855", skr04="6260"),
+    Category("raum", "Miete Büro, Werkstatt, Lager", "Raumkosten und sonstige Grundstücksaufwendungen",
+             "für eigene Räume außerhalb der Wohnung, mit Nebenkosten", skr03="4210", skr04="6310"),
+    Category("telekom", "Telefon, Handy, Internet", "Aufwendungen für Telekommunikation", "nur betrieblicher Anteil",
+             skr03="4920", skr04="6805"),
+    Category("reise", "Reisekosten (Bahn, Hotel, Parken)", "Reisekosten (Übernachtung, Reisenebenkosten, ÖPNV)",
+             "Verpflegung bitte unter „Verpflegungspauschale“", skr03="4670", skr04="6670"),
+    Category("fortbildung", "Fortbildung, Seminare", "Fortbildungskosten", "z.B. Fachseminar, Pflichtfortbildung",
+             skr03="4945", skr04="6821"),
+    Category("beratung", "Steuerberatung, Rechtsberatung, Buchhaltung", "Kosten für Rechts- und Steuerberatung, Buchführung",
+             skr03="4950", skr04="6825"),
+    Category("miete_geraete", "Miete / Leasing von Geräten, Maschinen", "Miete / Leasing für bewegliche Wirtschaftsgüter (ohne Kfz)",
+             "z.B. Leihmaschine, Kopierer-Leasing", skr03="4960", skr04="6835"),
+    Category("beitraege", "Versicherungen, Beiträge, Gebühren", "Beiträge, Gebühren, Abgaben und Versicherungen (ohne solche für Gebäude und Kfz)",
+             "z.B. Betriebshaftpflicht, Kammer, Verband, Genehmigungen; keine privaten Versicherungen", skr03="4360", skr04="6400"),
+    Category("werbung", "Werbung, Anzeigen, Website", "Werbekosten (z.B. Inserate, Werbespots, Plakate)",
+             "z.B. Flyer, Anzeigen, Werbeschilder, Website-Erstellung", skr03="4600", skr04="6600"),
+    Category("uebrige", "Sonstiges: Büro, Porto, Software, Kontogebühren", "Übrige unbeschränkt abziehbare Betriebsausgaben",
+             "z.B. Büromaterial, Porto, Software-Abo, Webhosting, Kontoführung, Arbeitskleidung", skr03="4900", skr04="6300"),
+    Category("geschenke", "Geschenke an Geschäftspartner", "Geschenke", "abziehbar bis 50 € je Empfänger und Jahr",
+             skr03="4630", skr04="6610"),
+    Category("bewirtung", "Bewirtung von Geschäftspartnern", "Bewirtungsaufwendungen", "nur 70 % abziehbar",
+             kind="bewirtung", skr03="4650", skr04="6640"),
+    Category("verpflegung", "Verpflegungspauschale (Dienstreise)", "Verpflegungsmehraufwendungen",
+             "Pauschale 14 € ab 8 Stunden Abwesenheit, 28 € für volle Tage; keine Restaurantbelege", skr03="4674", skr04="6674"),
+    Category("homeoffice", "Homeoffice-Pauschale / Arbeitszimmer", "Arbeitszimmer / Homeoffice-Pauschale",
+             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr", skr03="4288", skr04="6348"),
+    Category("kfz", "Kosten betriebliches Fahrzeug", "Kfz-Kosten (betriebliches Fahrzeug)",
+             "Treibstoff, Versicherung, Steuer, Reparatur", skr03="4500", skr04="6500"),
+    Category("fahrt", "Fahrten mit Privat-Pkw (km)", "Fahrtkosten mit privatem Fahrzeug (Kilometerpauschale)",
+             "Neue Fahrten bitte im Reiter „Fahrten“ erfassen", kind="km", skr03="4673", skr04="6673"),
 ]
 CAT = {c.key: c for c in CATEGORIES}
 
@@ -225,6 +258,7 @@ class EuerArea:
     amount_cents: int
     count: int
     note: str = ""
+    accounts: str = ""   # DATEV-Standardkonto, z.B. „SKR03 3200“
 
 
 def euer_values(con: sqlite3.Connection, year: int) -> dict:
@@ -240,7 +274,7 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
                     total += part
                     n += 1
             if n:
-                areas.append(EuerArea(c.key, c.area, total, n, "Jahresanteil der Abschreibungen"))
+                areas.append(EuerArea(c.key, c.area, total, n, "Jahresanteil der Abschreibungen", accounts=c.accounts))
             continue
         row = con.execute("SELECT COALESCE(SUM(amount_cents),0), COUNT(*), COALESCE(SUM(CAST(REPLACE(km, ',', '.') AS REAL)),0) "
                           "FROM expense WHERE category=? AND substr(exp_date,1,4)=?", (c.key, y)).fetchone()
@@ -255,11 +289,11 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
         if c.kind == "bewirtung":
             deductible = int((Decimal(total) * Decimal("0.7")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             note = f"davon abziehbar 70 %: {deductible / 100:.2f} €, nicht abziehbar 30 %: {(total - deductible) / 100:.2f} €".replace(".", ",")
-            areas.append(EuerArea(c.key, c.area, total, n, note))
+            areas.append(EuerArea(c.key, c.area, total, n, note, accounts=c.accounts))
             continue
         if c.kind == "km":
             note = f"{km:,.0f}".replace(",", ".") + " km, Nachweis im Reiter „Fahrten“"
-        areas.append(EuerArea(c.key, c.area, total, n, note))
+        areas.append(EuerArea(c.key, c.area, total, n, note, accounts=c.accounts))
     deductible_total = 0
     for a in areas:
         if a.key == "bewirtung":
@@ -272,3 +306,19 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
     return {"year": year, "income_cents": income, "areas": areas, "expense_cents": deductible_total,
             "profit_cents": income - deductible_total, "missing_receipts": missing_receipts,
             "locked": is_locked(con, year)}
+
+
+def euer_report_data(con: sqlite3.Connection, year: int) -> dict:
+    """Daten für das EÜR-PDF: Jahreswerte, Briefkopf und die Ausgaben des Jahres."""
+    comp = company(con)
+    v = euer_values(con, year)
+    rows = [{"date": e["exp_date"], "supplier": e["supplier"], "description": e["description"],
+             "area": CAT[e["category"]].area if e["category"] in CAT else e["category"], "amount_cents": e["amount_cents"]}
+            for e in reversed(list_expenses(con, year))]
+    return dict(v, company=comp, logo=comp.get("logo", ""), created=date.today().isoformat(), expenses=rows,
+                kleinunternehmer=get_setting(con, "tax.mode") == "kleinunternehmer")
+
+
+def write_euer_pdf(con: sqlite3.Connection, year: int, path: Path | str) -> Path:
+    from app.output.pdf_invoice import write_euer_pdf as writer
+    return writer(euer_report_data(con, year), path)

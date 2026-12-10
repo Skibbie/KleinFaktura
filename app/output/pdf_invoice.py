@@ -139,35 +139,80 @@ class _NumberedCanvas(rl_canvas.Canvas):
         super().save()
 
 
+# Logogrößen: (max. Breite, max. Höhe, Abstand der Oberkante vom Blattrand). Die Unterkante bleibt stets über der
+# Rücksendeangabe (Schriftoberkante ca. 47,5 mm von oben), damit das Logo das Anschriftfeld nie verdeckt.
+LOGO_SIZES = {"klein": (50 * mm, 20 * mm, 15 * mm), "mittel": (68 * mm, 30 * mm, 15 * mm),
+              "gross": (90 * mm, 36 * mm, 10 * mm)}
+LOGO_SIZE_LABELS = {"klein": "klein", "mittel": "mittel (Standard)", "gross": "groß"}
+LOGO_MAX_W, LOGO_MAX_H, _ = LOGO_SIZES["mittel"]
+
+
+def logo_size(px_w: float, px_h: float, size: str = "mittel") -> tuple[float, float]:
+    """Größe des Logos im Briefkopf: höchstens so breit und hoch wie die gewählte Stufe, Seitenverhältnis bleibt."""
+    max_w, max_h, _top = LOGO_SIZES.get(size, LOGO_SIZES["mittel"])
+    if px_w <= 0 or px_h <= 0:
+        return max_w, max_h
+    scale = min(max_w / px_w, max_h / px_h)
+    return px_w * scale, px_h * scale
+
+
+def trim_logo(img):
+    """Einfarbig weiße oder transparente Ränder eines Logos (PIL-Bild) abschneiden; ohne Inhalt bleibt es, wie es ist."""
+    from PIL import ImageChops
+    rgba = img.convert("RGBA")
+    alpha = rgba.getchannel("A").point(lambda a: 255 if a > 8 else 0)
+    # „weiß“ mit etwas Toleranz (JPEG-Artefakte): nur was in allen Kanälen über 245 liegt, zählt als Rand
+    r, g, b = ImageChops.invert(rgba.convert("RGB")).split()
+    ink = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 10 else 0)
+    box = ImageChops.multiply(alpha, ink).getbbox()
+    if not box or box == (0, 0, *img.size):
+        return img
+    return img.crop(box)
+
+
+def _logo_reader(path, trim: bool):
+    from PIL import Image
+    from reportlab.lib.utils import ImageReader
+    if not trim:
+        return ImageReader(path)
+    with Image.open(path) as im:
+        im.load()
+        return ImageReader(trim_logo(im))
+
+
+def _draw_head(c, data: dict) -> None:
+    """Logo links, Absenderblock rechts (erste Seite von Belegen und Berichten)."""
+    comp = data["company"]
+    logo = config.resolve_stored_path(data.get("logo"))
+    if logo and logo.exists():
+        try:
+            size = comp.get("logo_size") or "mittel"
+            img = _logo_reader(logo, comp.get("logo_trim") == "1")
+            w, h = logo_size(*img.getSize(), size=size)
+            top = LOGO_SIZES.get(size, LOGO_SIZES["mittel"])[2]
+            c.drawImage(img, LEFT - 2 * mm, PAGE_H - top - h, width=w, height=h, mask=None)
+        except Exception:  # noqa: BLE001, S110 – unlesbares Logo: Beleg ohne Logo statt ohne Beleg
+            pass
+    c.setFont(F_REG, 10)
+    c.setFillColor(colors.black)
+    y = PAGE_H - 17 * mm
+    lines = [comp.get("line1"), comp.get("owner"), comp.get("street"),
+             " ".join(x for x in [comp.get("zip"), comp.get("city")] if x), comp.get("phone"),
+             comp.get("email"), comp.get("web")]
+    for ln in [l for l in lines if l]:
+        c.drawRightString(RIGHT, y, ln)
+        y -= 12.2
+    if comp.get("tax_number"):
+        c.drawRightString(RIGHT, y, f"Steuernr.: {comp['tax_number']}")
+        y -= 12.2
+    if comp.get("vat_id"):
+        c.drawRightString(RIGHT, y, f"USt-IdNr.: {comp['vat_id']}")
+
+
 def _draw_letterhead(c, data: dict, first: bool):
     comp = data["company"]
     if first:
-        logo = config.resolve_stored_path(data.get("logo"))
-        if logo and logo.exists():
-            w = 68 * mm
-            h = w * 793 / 2196
-            try:
-                from reportlab.lib.utils import ImageReader
-                img = ImageReader(logo)
-                iw, ih = img.getSize()
-                h = w * ih / iw
-                c.drawImage(img, LEFT - 2 * mm, PAGE_H - 15 * mm - h, width=w, height=h, mask=None)
-            except Exception:  # noqa: BLE001, S110 – unlesbares Logo: Beleg ohne Logo statt ohne Beleg
-                pass
-        c.setFont(F_REG, 10)
-        c.setFillColor(colors.black)
-        y = PAGE_H - 17 * mm
-        lines = [comp.get("line1"), comp.get("owner"), comp.get("street"),
-                 " ".join(x for x in [comp.get("zip"), comp.get("city")] if x), comp.get("phone"),
-                 comp.get("email"), comp.get("web")]
-        for ln in [l for l in lines if l]:
-            c.drawRightString(RIGHT, y, ln)
-            y -= 12.2
-        if comp.get("tax_number"):
-            c.drawRightString(RIGHT, y, f"Steuernr.: {comp['tax_number']}")
-            y -= 12.2
-        if comp.get("vat_id"):
-            c.drawRightString(RIGHT, y, f"USt-IdNr.: {comp['vat_id']}")
+        _draw_head(c, data)
         # Rücksendeangabe + Anschriftfeld (DIN 5008 Form B: 45 mm von oben)
         sender = " · ".join(x for x in [comp.get("owner") or comp.get("name"), comp.get("street"),
                                          " ".join(x for x in [comp.get("zip"), comp.get("city")] if x)] if x)
@@ -189,7 +234,12 @@ def _draw_letterhead(c, data: dict, first: bool):
         for ym in (105, 210):
             c.line(4 * mm, PAGE_H - ym * mm, 8 * mm, PAGE_H - ym * mm)
         c.line(3 * mm, PAGE_H / 2, 9 * mm, PAGE_H / 2)
-    # Fußzeile auf jeder Seite
+    _draw_footer(c, data)
+
+
+def _draw_footer(c, data: dict) -> None:
+    """Fußzeile auf jeder Seite (Firma, Bank, Steuernummer); Entwürfe mit Wasserzeichen."""
+    comp = data["company"]
     c.setStrokeColor(GREEN)
     c.setLineWidth(0.6)
     c.line(LEFT, 17 * mm, RIGHT, 17 * mm)
@@ -463,5 +513,81 @@ def write_receipt_pdf(data: dict, path: Path | str) -> Path:
                              ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
                              ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
     story.append(KeepTogether([sig]))
+    doc.build(story, canvasmaker=_NumberedCanvas)
+    return path
+
+
+# ---------------------------------------------------------------- Berichte
+def write_euer_pdf(data: dict, path: Path | str) -> Path:
+    """Übersicht der EÜR-Jahreswerte mit Briefkopf (ohne Anschriftfeld) und Ausgabenliste.
+
+    data: company, logo, year, income_cents, areas (EuerArea), expense_cents, profit_cents, missing_receipts,
+    locked, kleinunternehmer, created (ISO-Datum), expenses (Liste mit date, supplier, description, area, amount_cents)."""
+    _register_fonts()
+    st = _styles()
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = dict(data, final=True)
+    comp = data["company"]
+    title = f"EÜR-Werte {data['year']}"
+    doc = BaseDocTemplate(str(path), pagesize=A4, leftMargin=LEFT, rightMargin=20 * mm, topMargin=20 * mm,
+                          bottomMargin=22 * mm, title=title, author=comp.get("name", ""),
+                          subject=title, creator=config.APP_NAME, lang="de-DE")
+    first = Frame(LEFT, 22 * mm, CONTENT_W, PAGE_H - 22 * mm - 62 * mm, id="first", leftPadding=0, rightPadding=0,
+                  topPadding=0, bottomPadding=0)
+    later = Frame(LEFT, 22 * mm, CONTENT_W, PAGE_H - 22 * mm - 20 * mm, id="later", leftPadding=0, rightPadding=0,
+                  topPadding=0, bottomPadding=0)
+
+    def first_page(c, _d):
+        _draw_head(c, data)
+        _draw_footer(c, data)
+
+    doc.addPageTemplates([PageTemplate(id="First", frames=[first], onPage=first_page),
+                          PageTemplate(id="Later", frames=[later], onPage=lambda c, _d: _draw_footer(c, data))])
+    story: list = [NextPageTemplate("Later"), _p(title, st["title"]), Spacer(1, 1.5 * mm),
+                   _p(f"Erstellt am {fmt_date(data['created'])}"
+                      + (" · Jahr abgeschlossen" if data.get("locked") else " · Jahr noch nicht abgeschlossen"), st["small"]),
+                   Spacer(1, 5 * mm)]
+
+    def table(rows, widths, right_cols, bold_rows=()):
+        prow = []
+        for r, row in enumerate(rows):
+            bold = r == 0 or r in bold_rows
+            prow.append([_p(v, (st["headr"] if bold else st["cellr"]) if ci in right_cols else
+                            (st["head"] if bold else st["cell"])) for ci, v in enumerate(row)])
+        t = Table(prow, colWidths=widths, repeatRows=1)
+        style = [("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                 ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]
+        style += [("LINEABOVE", (0, r), (-1, r), 0.5, colors.black) for r in bold_rows]
+        t.setStyle(TableStyle(style))
+        return t
+
+    income_label = ("Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer" if data.get("kleinunternehmer")
+                    else "Betriebseinnahmen (Zahlungseingänge, brutto)")
+    rows = [["Bereich in der Anlage EÜR", "Belege", "Betrag"], [income_label, "", fmt_eur(data["income_cents"])]]
+    for a in data["areas"]:
+        rows.append([a.area + "".join(f"\n{x}" for x in (a.accounts, a.note) if x), str(a.count), fmt_eur(a.amount_cents)])
+    rows.append(["Betriebsausgaben (abziehbar)", "", fmt_eur(data["expense_cents"])])
+    rows.append(["Gewinn", "", fmt_eur(data["profit_cents"])])
+    n = len(rows)
+    story.append(table(rows, [CONTENT_W - 50 * mm, 15 * mm, 35 * mm], {1, 2}, bold_rows=(n - 2, n - 1)))
+    story.append(Spacer(1, 5 * mm))
+
+    notes = ["Übersicht zur Übertragung in die Anlage EÜR – keine Steuererklärung und keine Steuerberatung. "
+             "Einnahmen nach Zahlungseingang (Zuflussprinzip). Konten: DATEV-Standardkontenrahmen SKR03 zur Orientierung."]
+    notes.append("Ausgaben sind Bruttobeträge, weil Kleinunternehmer keine Vorsteuer abziehen." if data.get("kleinunternehmer")
+                 else "Achtung: Umsatzsteuer und Vorsteuer sind hier nicht getrennt ausgewiesen – bitte mit der "
+                      "Steuerberatung abstimmen.")
+    if data.get("missing_receipts"):
+        notes.append(f"Bei {data['missing_receipts']} Ausgabe(n) fehlt noch der Beleg.")
+    story.append(_p("\n".join(notes), st["note"]))
+
+    if data.get("expenses"):
+        story += [Spacer(1, 8 * mm), _p("Ausgaben im Einzelnen", st["title"]), Spacer(1, 3 * mm)]
+        rows = [["Datum", "Lieferant / Beschreibung", "Bereich", "Betrag"]]
+        for e in data["expenses"]:
+            who = " – ".join(x for x in [e.get("supplier"), e.get("description")] if x)
+            rows.append([fmt_date(e["date"]), who, e["area"], fmt_eur(e["amount_cents"])])
+        story.append(table(rows, [20 * mm, CONTENT_W - 20 * mm - 60 * mm - 25 * mm, 60 * mm, 25 * mm], {3}))
     doc.build(story, canvasmaker=_NumberedCanvas)
     return path
