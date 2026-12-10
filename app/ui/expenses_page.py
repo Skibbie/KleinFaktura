@@ -157,7 +157,7 @@ class ExpenseDialog(GuardedDialog, QDialog):
 
     def _category_changed(self, *_):
         c = CAT[self.category.currentData()]
-        self.cat_hint.setText(f"EÜR: {c.area}" + (f". {c.hint}" if c.hint else ""))
+        self.cat_hint.setText(f"EÜR: {c.area}" + (f" ({c.accounts})" if c.accounts else "") + (f". {c.hint}" if c.hint else ""))
         is_km = c.kind == "km"
         for w in self.row_amount + self.row_vat:
             w.setVisible(not is_km)
@@ -481,7 +481,8 @@ class EuerPage(QWidget):
         intro.setWordWrap(True)
         lay.addWidget(intro)
 
-        self.table = make_table(["Übertragen", "Bereich in der Anlage EÜR", "Betrag", "Belege", "Hinweis"], stretch_col=4)
+        self.table = make_table(["Übertragen", "Bereich in der Anlage EÜR", "Konto (SKR03)", "Betrag", "Belege", "Hinweis"],
+                                stretch_col=5)
         self.table.itemChanged.connect(self._done_changed)
         lay.addWidget(self.table)
 
@@ -502,7 +503,7 @@ class EuerPage(QWidget):
         self.warn.setObjectName("warn")
         self.warn.setWordWrap(True)
         lay.addWidget(self.warn)
-        lay.addLayout(hbox(button("Als Excel speichern", self.export), None,
+        lay.addLayout(hbox(button("Als PDF speichern", self.export_pdf), button("Als Excel speichern", self.export), None,
                            button("Jahr abschließen …", self.lock, danger=True)))
         lay.addStretch(1)
         ctx.listeners.append(self.reload)
@@ -526,19 +527,20 @@ class EuerPage(QWidget):
         self.values = v
         self.table.blockSignals(True)
         self.table.setRowCount(0)
-        rows = [("einnahmen", "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", v["income_cents"], "",
+        rows = [("einnahmen", "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", "", v["income_cents"], "",
                  "Zahlungseingänge des Jahres (Zufluss)")]
-        rows += [(a.key, a.area, a.amount_cents, str(a.count), a.note) for a in v["areas"]]
-        for key, area, cents, n, note in rows:
+        rows += [(a.key, a.area, a.accounts, a.amount_cents, str(a.count), a.note) for a in v["areas"]]
+        for key, area, accounts, cents, n, note in rows:
             r = self.table.rowCount()
             self.table.insertRow(r)
             chk = check_item(get_setting(self.ctx.con, self._done_key(key)) == "1")
             chk.setData(Qt.UserRole, key)
             self.table.setItem(r, 0, chk)
             self.table.setItem(r, 1, item(area))
-            self.table.setItem(r, 2, item(fmt_eur(cents), align_right=True))
-            self.table.setItem(r, 3, item(n, align_right=True))
-            self.table.setItem(r, 4, item(note, color=theme.INK_2))
+            self.table.setItem(r, 2, item(accounts, color=theme.INK_2))
+            self.table.setItem(r, 3, item(fmt_eur(cents), align_right=True))
+            self.table.setItem(r, 4, item(n, align_right=True))
+            self.table.setItem(r, 5, item(note, color=theme.INK_2))
         self.table.blockSignals(False)
         self.l_inc.setText(fmt_eur(v["income_cents"]))
         self.l_exp.setText(fmt_eur(v["expense_cents"]))
@@ -556,6 +558,18 @@ class EuerPage(QWidget):
         if it.column() == 0:
             set_setting(self.ctx.con, self._done_key(it.data(Qt.UserRole)), "1" if it.checkState() == Qt.Checked else "0")
 
+    def export_pdf(self):
+        y = self.year.currentData()
+        p, _ = QFileDialog.getSaveFileName(self, "EÜR-Werte als PDF speichern",
+                                           str(Path.home() / "Documents" / f"EUeR-Werte-{y}.pdf"), "PDF (*.pdf)")
+        if not p:
+            return
+        try:
+            expenses.write_euer_pdf(self.ctx.con, y, Path(p))
+            open_file(p)
+        except Exception as e:  # noqa: BLE001
+            error(self, "Export", e)
+
     def export(self):
         y = self.year.currentData()
         p, _ = QFileDialog.getSaveFileName(self, "EÜR-Werte speichern", str(Path.home() / "Documents" / f"EUeR-Werte-{y}.xlsx"),
@@ -564,15 +578,16 @@ class EuerPage(QWidget):
             return
         from app.services import export
         v = self.values
-        summary = [["Betriebseinnahmen (Kleinunternehmer)", to_decimal(v["income_cents"]) / 100]]
-        summary += [[a.area, to_decimal(a.amount_cents) / 100, a.note] for a in v["areas"]]
-        summary += [["Betriebsausgaben abziehbar", to_decimal(v["expense_cents"]) / 100], ["Gewinn", to_decimal(v["profit_cents"]) / 100]]
+        summary = [["Betriebseinnahmen (Kleinunternehmer)", "", to_decimal(v["income_cents"]) / 100]]
+        summary += [[a.area, a.accounts, to_decimal(a.amount_cents) / 100, a.note] for a in v["areas"]]
+        summary += [["Betriebsausgaben abziehbar", "", to_decimal(v["expense_cents"]) / 100],
+                    ["Gewinn", "", to_decimal(v["profit_cents"]) / 100]]
         detail = [[fmt_date(e["exp_date"]), e["supplier"], e["description"], CAT[e["category"]].area if e["category"] in CAT else e["category"],
                    to_decimal(e["amount_cents"]) / 100, "ja" if e.get("receipt_path") else "nein"]
                   for e in reversed(expenses.list_expenses(self.ctx.con, y))]
         from app.services import trips
         try:
-            export.write_xlsx(Path(p), {"EÜR-Werte": (["Bereich", "Betrag", "Hinweis"], summary),
+            export.write_xlsx(Path(p), {"EÜR-Werte": (["Bereich", "Konto (SKR03)", "Betrag", "Hinweis"], summary),
                                         "Ausgaben": (["Datum", "Lieferant", "Beschreibung", "Bereich", "Betrag", "Beleg"], detail),
                                         "Fahrten": (trips.EXPORT_HEADER, trips.rows_for_export(self.ctx.con, y))})
             open_file(p)

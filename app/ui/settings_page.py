@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 
@@ -14,7 +15,7 @@ from app.money import input_decimal
 from app.services import audit, backup, kleinunternehmer, mail, numbering, placeholder_catalog, secret
 from app.validation import company_problems, normalize_company
 from app.ui import placeholders_ui, update_ui
-from app.ui.common import CANCEL, SAVE, Ctx, ask_save, button, confirm, error, hbox, page_title
+from app.ui.common import CANCEL, SAVE, Ctx, ask_save, button, confirm, error, hbox, open_file, page_title
 
 COMPANY_FIELDS = [
     ("company.name", "Firmenname"), ("company.line1", "Zusatzzeile im Briefkopf (z.B. Tätigkeit)"), ("company.owner", "Inhaber"),
@@ -149,6 +150,17 @@ class SettingsPage(QWidget):
                 f.addRow(label, hbox(e, button("…", self.pick_logo)))
             else:
                 f.addRow(label, e)
+        from app.output.pdf_invoice import LOGO_SIZE_LABELS
+        self.logo_size = QComboBox()
+        for key, label in LOGO_SIZE_LABELS.items():
+            self.logo_size.addItem(label, key)
+        self.logo_size.setCurrentIndex(max(0, self.logo_size.findData(get_setting(ctx.con, "company.logo_size"))))
+        self.checks["company.logo_trim"] = QCheckBox("weiße Ränder abschneiden")
+        self.checks["company.logo_trim"].setChecked(get_setting(ctx.con, "company.logo_trim") == "1")
+        self.checks["company.logo_trim"].setToolTip("Hat die Bilddatei einen weißen oder durchsichtigen Rand, wird "
+                                                    "das Logo ohne ihn größer und bündig dargestellt.")
+        f.addRow("Logo im Briefkopf", hbox(QLabel("Größe"), self.logo_size, self.checks["company.logo_trim"], None,
+                                           button("Muster-PDF anzeigen", self.show_sample)))
         lay.addWidget(g)
 
         g = QGroupBox("Branche")
@@ -371,7 +383,7 @@ class SettingsPage(QWidget):
 
     def _snapshot(self):
         return ({k: e.text() for k, e in self.edits.items()}, {k: t.toPlainText() for k, t in self.texts.items()},
-                {k: c.isChecked() for k, c in self.checks.items()}, self.profile.currentIndex(), self.tax_mode.currentIndex(), self.ku_basis.currentIndex(),
+                {k: c.isChecked() for k, c in self.checks.items()}, self.logo_size.currentIndex(), self.profile.currentIndex(), self.tax_mode.currentIndex(), self.ku_basis.currentIndex(),
                 self.girocode.isChecked(), self.zugferd.isChecked(), self.update_check.isChecked(),
                 tuple(b.state() for b in self.nr_formats.values()))
 
@@ -382,6 +394,7 @@ class SettingsPage(QWidget):
             t.setPlainText(get_setting(self.ctx.con, key))
         for key, c in self.checks.items():
             c.setChecked(get_setting(self.ctx.con, key) == "1")
+        self.logo_size.setCurrentIndex(max(0, self.logo_size.findData(get_setting(self.ctx.con, "company.logo_size"))))
         self.profile.setCurrentIndex(max(0, self.profile.findData(get_setting(self.ctx.con, "profile"))))
         self.tax_mode.setCurrentIndex(0 if get_setting(self.ctx.con, "tax.mode") == "kleinunternehmer" else 1)
         self.ku_basis.setCurrentIndex(0 if get_setting(self.ctx.con, "ku.basis") == "ist" else 1)
@@ -421,6 +434,24 @@ class SettingsPage(QWidget):
                 self.edits["company.logo"].setText(str(copy_logo_to_data_dir(p)))
             except OSError as e:
                 error(self, "Logo", e)
+
+    def show_sample(self):
+        """Musterrechnung mit den Firmendaten und Logo-Einstellungen aus dem Formular (auch ungespeichert) öffnen."""
+        import tempfile
+        from datetime import datetime
+        from app.output.pdf_invoice import write_document_pdf
+        from app.services import documents
+        comp = {k.split(".", 1)[1]: e.text().strip() for k, e in self.edits.items() if k.startswith("company.")}
+        comp["logo_size"] = self.logo_size.currentData()
+        comp["logo_trim"] = "1" if self.checks["company.logo_trim"].isChecked() else "0"
+        # eigener Name je Aufruf: ein noch geöffnetes Muster ist unter Windows gesperrt
+        path = Path(tempfile.gettempdir()) / config.APP_NAME / f"Muster-{datetime.now():%H%M%S-%f}.pdf"
+        try:
+            write_document_pdf(documents.sample_render_data(self.ctx.con, comp), path)
+        except Exception as e:  # noqa: BLE001
+            error(self, "Muster-PDF", e)
+            return
+        open_file(path)
 
     def pick_thunderbird(self):
         p, _ = QFileDialog.getOpenFileName(self, "thunderbird.exe wählen", self.edits["mail.thunderbird_path"].text(),
@@ -580,7 +611,8 @@ class SettingsPage(QWidget):
             values = [(k, t.toPlainText().strip()) for k, t in self.texts.items()]
             values += [(k, "1" if c.isChecked() else "0") for k, c in self.checks.items()]
             values += number_formats
-            for key, v in values + [("tax.mode", self.tax_mode.currentData()), ("ku.basis", self.ku_basis.currentData()),
+            for key, v in values + [("company.logo_size", self.logo_size.currentData()),
+                                    ("tax.mode", self.tax_mode.currentData()), ("ku.basis", self.ku_basis.currentData()),
                            ("invoice.girocode", "1" if self.girocode.isChecked() else "0"),
                            ("invoice.zugferd_default", "1" if self.zugferd.isChecked() else "0"),
                            (update_ui.CHECK_SETTING, "1" if self.update_check.isChecked() else "0")]:

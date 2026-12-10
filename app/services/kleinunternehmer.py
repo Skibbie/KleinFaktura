@@ -141,3 +141,26 @@ def check_before_finalize(con: sqlite3.Connection, doc: dict) -> list[str]:
                     f"{fmt_eur(st.current_limit_cents)}{where} überschreiten. Die Steuerbefreiung entfällt ab diesem "
                     "Umsatz – Rechnung mit Umsatzsteuer ausstellen (Einstellungen → Steuer).")
     return msgs
+
+
+def projection_warnings(st: KUStatus, today: date | None = None) -> list[str]:
+    """Frühwarnung aus der Hochrechnung bis Jahresende – nur, solange die Grenzen noch nicht ohnehin gemeldet werden."""
+    from app.services.statistics import project_year
+    today = today or date.today()
+    if today.year != st.year:
+        return []
+    proj = project_year(st.curr_year_cents, today)
+    if proj is None:
+        return []
+    w = []
+    limit = st.current_limit_cents
+    if st.curr_year_cents <= limit and proj > limit and st.curr_ratio * 100 < st.warn_percent:
+        where = "im Gründungsjahr" if st.founded_this_year else "im laufenden Jahr"
+        w.append(f"Hochgerechnet auf das ganze Jahr ergibt sich ein Umsatz von etwa {fmt_eur(proj)} – über der Grenze "
+                 f"von {fmt_eur(limit)} {where}. Wird sie überschritten, entfällt die Befreiung sofort.")
+    if (not st.founded_this_year and st.limit_prev_cents
+            and st.curr_year_cents * 100 < st.limit_prev_cents * st.warn_percent and proj > st.limit_prev_cents):
+        w.append(f"Hochgerechnet auf das ganze Jahr ergibt sich ein Umsatz von etwa {fmt_eur(proj)} – über "
+                 f"{fmt_eur(st.limit_prev_cents)}. Dann wäre die Kleinunternehmerregelung ab {st.year + 1} nicht "
+                 "mehr möglich.")
+    return w

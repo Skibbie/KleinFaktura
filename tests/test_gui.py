@@ -271,7 +271,7 @@ def test_trips_page(gui):
     dlg.done(0)
     euer = win.pages[win.page_index("euer")]
     euer.reload()
-    assert any(euer.table.item(r, 2).text() == "7,50 €" for r in range(euer.table.rowCount()))
+    assert any(euer.table.item(r, 3).text() == "7,50 €" for r in range(euer.table.rowCount()))
 
 
 def test_notes_page(gui):

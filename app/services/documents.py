@@ -631,3 +631,21 @@ def verify_archive(con: sqlite3.Connection) -> list[str]:
         elif h and _sha256(p) != h:
             problems.append(f"{label}: Archivdatei wurde verändert ({p.name})")
     return problems
+
+
+def sample_render_data(con: sqlite3.Connection, comp: dict) -> dict:
+    """Musterrechnung (nicht gespeichert, ohne Nummer) mit den übergebenen Firmendaten – zur Vorschau des Briefkopfs."""
+    today = date.today()
+    doc = {"doc_type": "rechnung", "doc_date": today.isoformat(), "service_date": today.isoformat(),
+           "tax_mode": get_setting(con, "tax.mode") or "kleinunternehmer", "girocode": 1,
+           "subject": "Muster – so sehen Ihre Belege aus",
+           "recipient_json": dumps({"lines": ["Frau", "Erika Mustermann", "Musterweg 12", "12345 Musterstadt"]}),
+           "company_json": dumps(comp),
+           "salutation_text": "Sehr geehrte Frau Mustermann,",
+           "header_text": "für die Erledigung der von Ihnen beauftragten Tätigkeiten berechne ich Ihnen wie folgt:",
+           "footer_text": "Vielen Dank für Ihren Auftrag!", "notes_text": ""}
+    lines = [{"pos": 1, "title": "Musterleistung", "description": "Beschreibung der Leistung", "quantity": "2",
+              "unit": "Stunden", "unit_price_cents": 6000, "tax_rate": get_setting(con, "tax.default_rate") or "19"}]
+    data = build_render_data(con, doc, lines, "MUSTER", final=False)
+    data["doc"]["total_gross_cents"] = data["totals"]["gross"]
+    return data
