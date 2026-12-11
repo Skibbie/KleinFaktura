@@ -217,6 +217,11 @@ QTableWidget, QTableView, QListWidget {{
 }}
 QTableWidget::item {{ padding: 4px 6px; border-bottom: 1px solid {LINE_SOFT}; }}
 QTableWidget::item:selected {{ background: {ACTION_TINT}; color: {INK}; }}
+/* Eingabe direkt in der Tabellenzelle: ohne Innenabstand oben/unten, sonst ist die Schrift beim Tippen unten
+   abgeschnitten (die Zelle ist niedriger als ein normales Eingabefeld). */
+QTableView QLineEdit, QTableView QComboBox, QTableView QDateEdit, QTableView QSpinBox, QTableView QDoubleSpinBox {{
+    padding: 0 5px; border-radius: 0;
+}}
 QHeaderView {{ background: {SURFACE}; }}
 QHeaderView::section {{
     background: {SURFACE}; color: {INK_2}; padding: 7px 6px; border: none; border-bottom: 2px solid {LINE};

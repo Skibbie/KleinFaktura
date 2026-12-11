@@ -611,7 +611,7 @@ def verify_against_log(con: sqlite3.Connection) -> list[str]:
 
 
 def verify_archive(con: sqlite3.Connection) -> list[str]:
-    """Prüft, ob alle Archivdateien (Belege, Mahnungen, Ausgabenbelege) vorhanden und unverändert sind."""
+    """Prüft, ob alle Archivdateien (Belege, Mahnungen, Ausgabenbelege, Kundendateien) vorhanden und unverändert sind."""
     files = []
     for d in con.execute("SELECT number, pdf_path, pdf_sha256, import_file_path, import_sha256 FROM document WHERE status='festgeschrieben'"):
         files += [(d["number"], d["pdf_path"], d["pdf_sha256"]), (d["number"], d["import_file_path"], d["import_sha256"])]
@@ -619,6 +619,8 @@ def verify_archive(con: sqlite3.Connection) -> list[str]:
         files.append((f"{m['number']} Mahnstufe {m['level']}", m["pdf_path"], m["pdf_sha256"]))
     for e in con.execute("SELECT exp_date, supplier, receipt_path, receipt_sha256 FROM expense WHERE receipt_path<>''"):
         files.append((f"Ausgabe {e['exp_date']} {e['supplier'] or ''}".strip(), e["receipt_path"], e["receipt_sha256"]))
+    for f in con.execute("SELECT name, path, sha256 FROM customer_file"):
+        files.append((f"Kundendatei {f['name']}", f["path"], f["sha256"]))
     problems = []
     seen = set()
     for label, stored, h in files:

@@ -564,17 +564,18 @@ def write_euer_pdf(data: dict, path: Path | str) -> Path:
 
     income_label = ("Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer" if data.get("kleinunternehmer")
                     else "Betriebseinnahmen (Zahlungseingänge, brutto)")
-    rows = [["Bereich in der Anlage EÜR", "Belege", "Betrag"], [income_label, "", fmt_eur(data["income_cents"])]]
+    rows = [["Bereich in der Anlage EÜR", "Konto", "Belege", "Betrag"], [income_label, "", "", fmt_eur(data["income_cents"])]]
     for a in data["areas"]:
-        rows.append([a.area + "".join(f"\n{x}" for x in (a.accounts, a.note) if x), str(a.count), fmt_eur(a.amount_cents)])
-    rows.append(["Betriebsausgaben (abziehbar)", "", fmt_eur(data["expense_cents"])])
-    rows.append(["Gewinn", "", fmt_eur(data["profit_cents"])])
+        rows.append([a.area + (f"\n{a.note}" if a.note else ""), a.account, str(a.count), fmt_eur(a.amount_cents)])
+    rows.append(["Betriebsausgaben (abziehbar)", "", "", fmt_eur(data["expense_cents"])])
+    rows.append(["Gewinn", "", "", fmt_eur(data["profit_cents"])])
     n = len(rows)
-    story.append(table(rows, [CONTENT_W - 50 * mm, 15 * mm, 35 * mm], {1, 2}, bold_rows=(n - 2, n - 1)))
+    story.append(table(rows, [CONTENT_W - 64 * mm, 14 * mm, 15 * mm, 35 * mm], {2, 3}, bold_rows=(n - 2, n - 1)))
     story.append(Spacer(1, 5 * mm))
 
     notes = ["Übersicht zur Übertragung in die Anlage EÜR – keine Steuererklärung und keine Steuerberatung. "
-             "Einnahmen nach Zahlungseingang (Zuflussprinzip). Konten: DATEV-Standardkontenrahmen SKR03 zur Orientierung."]
+             "Einnahmen nach Zahlungseingang (Zuflussprinzip). "
+             f"Kontonummern: DATEV {data.get('chart', 'SKR03')} zur Orientierung."]
     notes.append("Ausgaben sind Bruttobeträge, weil Kleinunternehmer keine Vorsteuer abziehen." if data.get("kleinunternehmer")
                  else "Achtung: Umsatzsteuer und Vorsteuer sind hier nicht getrennt ausgewiesen – bitte mit der "
                       "Steuerberatung abstimmen.")

@@ -11,7 +11,7 @@ from app.money import fmt_date, fmt_eur
 from app.services import kleinunternehmer, payments, statistics
 from app.ui import theme
 from app.ui.common import Ctx, button, item, make_table, page_title
-from app.ui.widgets import EnergyScale
+from app.ui.widgets import EnergyScale, RevenueChart
 
 GERMAN_DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 GERMAN_MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
@@ -80,20 +80,14 @@ class Dashboard(QWidget):
         rl.setContentsMargins(18, 14, 18, 14)
         rl.setHorizontalSpacing(10)
         rl.addWidget(_section("Umsatz je Monat (Zahlungseingänge)"), 0, 0, 1, 14)
-        for i, m in enumerate(statistics.MONTHS_SHORT + ["Summe"]):
-            h = QLabel(m)
-            h.setObjectName("kpiLabel")
-            rl.addWidget(h, 1, i + 1, alignment=Qt.AlignRight)
-        self.rev_year_lbls = [QLabel(), QLabel()]
-        self.rev_cells = [[QLabel() for _ in range(13)] for _ in range(2)]
-        for r in range(2):
-            rl.addWidget(self.rev_year_lbls[r], 2 + r, 0)
-            for i, cell in enumerate(self.rev_cells[r]):
-                rl.addWidget(cell, 2 + r, i + 1, alignment=Qt.AlignRight)
+        self.rev_chart = RevenueChart()
+        rl.addWidget(self.rev_chart, 1, 0, 1, 14)
+        self.rev_sum = QLabel()
+        rl.addWidget(self.rev_sum, 2, 0, 1, 14)
         self.rev_proj = QLabel()
         self.rev_proj.setObjectName("muted")
         self.rev_proj.setWordWrap(True)
-        rl.addWidget(self.rev_proj, 4, 0, 1, 14)
+        rl.addWidget(self.rev_proj, 3, 0, 1, 14)
         lay.addWidget(rev)
 
         # Kleinunternehmergrenzen
@@ -201,28 +195,19 @@ class Dashboard(QWidget):
             age = (datetime.now() - dt).days
             self.backup_lbl.setObjectName("warn" if age > 7 else "muted")
             self.backup_lbl.setText(f"Letzte Datensicherung am {dt:%d.%m.%Y um %H:%M} Uhr."
-                                    + (" Bitte neu sichern (Export & Sicherung)." if age > 7 else ""))
+                                    + (" Bitte neu sichern (Einstellungen → Datensicherung)." if age > 7 else ""))
         else:
             self.backup_lbl.setObjectName("warn")
             self.backup_lbl.setText("Noch keine Datensicherung. Sie wird beim Beenden automatisch erstellt "
-                                    "oder unter Export & Sicherung.")
+                                    "oder unter Einstellungen → Datensicherung.")
         self.backup_lbl.style().unpolish(self.backup_lbl)
         self.backup_lbl.style().polish(self.backup_lbl)
 
     def _reload_revenue(self):
         rs = statistics.revenue_stats(self.ctx.con)
 
-        def short(cents: int) -> str:
-            return fmt_eur(cents).replace(",00 €", " €") if cents else "–"
-
-        for r, (year, months) in enumerate([(rs.year - 1, rs.prev_months), (rs.year, rs.months)]):
-            self.rev_year_lbls[r].setText(str(year))
-            self.rev_year_lbls[r].setObjectName("muted" if r == 0 else "")
-            for i, cents in enumerate(months + [sum(months)]):
-                future = r == 1 and i < 12 and i + 1 > rs.current_month
-                cell = self.rev_cells[r][i]
-                cell.setText("" if future else short(cents))
-                cell.setStyleSheet(f"color: {theme.INK_2};" if r == 0 else ("font-weight: 600;" if i == 12 else ""))
+        self.rev_chart.set_data(rs.year, rs.months, rs.prev_months, rs.current_month)
+        self.rev_sum.setText(f"Summe {rs.year} bisher: <b>{fmt_eur(rs.total_cents)}</b>")
         if rs.projection_cents is None:
             self.rev_proj.setText(f"Eine Hochrechnung bis Jahresende gibt es ab dem {statistics.MIN_DAYS_FOR_PROJECTION}. Tag "
                                   "des Jahres (vorher ist sie zu ungenau).")

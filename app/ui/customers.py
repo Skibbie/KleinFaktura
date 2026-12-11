@@ -1,14 +1,37 @@
 """Kundenverwaltung (manuelle Eingabe + Importe)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QHBoxLayout,
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout,
+                               QHBoxLayout,
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from app.db import repo
 from app.db.database import profile
-from app.ui.common import (Ctx, GuardedDialog, button, confirm, count, error, hbox, item, make_table, page_title,
-                           searchable_combo, selected_data)
+from app.money import fmt_date
+from app.services import customer_files
+from app.ui.common import (Ctx, GuardedDialog, button, confirm, count, error, hbox, item, make_table, open_file,
+                           page_title, searchable_combo, selected_data)
+
+
+class _FileDrop(QObject):
+    """Dateien aus dem Explorer auf die Liste ziehen = hinzufügen."""
+
+    def __init__(self, parent, on_drop):
+        super().__init__(parent)
+        self.on_drop = on_drop
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.DragEnter, QEvent.DragMove) and ev.mimeData().hasUrls():
+            ev.acceptProposedAction()
+            return True
+        if ev.type() == QEvent.Drop and ev.mimeData().hasUrls():
+            paths = [u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()]
+            ev.acceptProposedAction()
+            if paths:
+                self.on_drop(paths)
+            return True
+        return False
 
 
 class ProjectDialog(GuardedDialog, QDialog):
@@ -138,10 +161,32 @@ class CustomerDialog(GuardedDialog, QDialog):
         pl.addLayout(hbox(button("Neues Projekt", self.new_project), button("Bearbeiten", self.edit_project),
                           button("Löschen", self.delete_project, danger=True), None))
         tabs.addTab(pw, "Projekte / Objekte")
+
+        # Dateien (Fotos, PDFs)
+        fw = QWidget()
+        fl = QVBoxLayout(fw)
+        self.ftable = make_table(["Datei", "Größe", "Hinzugefügt"], stretch_col=0)
+        self.ftable.doubleClicked.connect(self.open_selected_file)
+        self.ftable.viewport().setAcceptDrops(True)
+        self._drop = _FileDrop(self, self.add_files)
+        self.ftable.viewport().installEventFilter(self._drop)
+        fl.addWidget(self.ftable)
+        fhint = QLabel("PDFs und Fotos (JPG, PNG, HEIC) zum Kunden, z.B. Baustellenbilder oder Unterlagen. Hinzufügen "
+                       "per Knopf oder Datei hierher ziehen; Doppelklick öffnet. Die Dateien liegen im Datenordner und "
+                       "kommen mit in die Datensicherung.")
+        fhint.setObjectName("muted")
+        fhint.setWordWrap(True)
+        fl.addWidget(fhint)
+        fl.addLayout(hbox(button("Hinzufügen …", self.pick_files), button("Öffnen", self.open_selected_file),
+                          button("Entfernen", self.remove_file, danger=True), None))
+        self.files_tab = tabs.addTab(fw, "Dateien")
+        self.tabs = tabs
         if not customer:
-            tabs.setTabEnabled(1, False)
-            tabs.setTabToolTip(1, "Erst speichern, dann Projekte anlegen")
+            for i, tip in ((1, "Erst speichern, dann Projekte anlegen"), (self.files_tab, "Erst speichern, dann Dateien hinzufügen")):
+                tabs.setTabEnabled(i, False)
+                tabs.setTabToolTip(i, tip)
         self.load_projects()
+        self.load_files()
 
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.save)
@@ -190,6 +235,50 @@ class CustomerDialog(GuardedDialog, QDialog):
             return
         self.mark_clean()
         self.accept()
+
+    def load_files(self):
+        self.ftable.setRowCount(0)
+        files = customer_files.list_files(self.ctx.con, self.customer["id"]) if self.customer.get("id") else []
+        for f in files:
+            r = self.ftable.rowCount()
+            self.ftable.insertRow(r)
+            self.ftable.setItem(r, 0, item(f["name"], f["id"]))
+            self.ftable.setItem(r, 1, item(customer_files.size_text(f["size"] or 0), align_right=True))
+            self.ftable.setItem(r, 2, item(fmt_date((f["added_at"] or "")[:10])))
+        if self.customer.get("id"):
+            self.tabs.setTabText(self.files_tab, f"Dateien ({len(files)})" if files else "Dateien")
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Dateien zum Kunden hinzufügen", "", customer_files.FILE_FILTER)
+        if paths:
+            self.add_files(paths)
+
+    def add_files(self, paths):
+        if not self.customer.get("id"):
+            return
+        try:
+            _ids, problems = customer_files.add_files(self.ctx.con, self.customer["id"], paths)
+        except Exception as e:  # noqa: BLE001
+            error(self, "Dateien", e)
+            return
+        self.load_files()
+        if problems:
+            QMessageBox.information(self, "Dateien", "Nicht übernommen:\n\n" + "\n".join(problems))
+
+    def open_selected_file(self, *_):
+        fid = selected_data(self.ftable)
+        row = customer_files.get_file(self.ctx.con, fid) if fid else None
+        if row:
+            open_file(customer_files.file_path(row) or row["path"])
+
+    def remove_file(self):
+        fid = selected_data(self.ftable)
+        row = customer_files.get_file(self.ctx.con, fid) if fid else None
+        if row and confirm(self, "Datei entfernen", f"„{row['name']}“ beim Kunden entfernen?\n\nDie Datei wird aus dem "
+                                                    "Datenordner gelöscht. Das Original, aus dem sie hinzugefügt wurde, "
+                                                    "bleibt unberührt."):
+            customer_files.remove_file(self.ctx.con, fid)
+            self.load_files()
 
     def load_projects(self):
         self.ptable.setRowCount(0)

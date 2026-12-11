@@ -148,7 +148,7 @@ def fallback_notice(con: sqlite3.Connection, zpath: Path) -> str:
         return ""
     return (f"Der Sicherungsordner {wanted} war nicht erreichbar (z.B. USB-Stick oder Netzlaufwerk nicht "
             f"angeschlossen). Die Sicherung wurde stattdessen hier abgelegt:\n{zpath}\n\n"
-            "Bitte bei Gelegenheit eine Sicherung in den richtigen Ordner machen (Export & Sicherung).")
+            "Bitte bei Gelegenheit eine Sicherung in den richtigen Ordner machen (Einstellungen → Datensicherung).")
 
 
 def list_backups(con: sqlite3.Connection) -> list[Path]:

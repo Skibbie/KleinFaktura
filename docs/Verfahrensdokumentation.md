@@ -61,6 +61,8 @@
 ## 3. Technische Systemdokumentation
 - Datenbank: SQLite, lokal unter `%LOCALAPPDATA%\KleinFaktura\faktura.sqlite3`.
 - Belegarchiv: `%LOCALAPPDATA%\KleinFaktura\archiv\JJJJ\` (PDF/XML, schreibgeschützt), Importe unter `archiv\import\`.
+- Dateien zum Kunden (Fotos, PDFs) unter `archiv\kunden\<Kunden-ID>\`: keine Buchungsbelege, dürfen entfernt
+  werden; Hinzufügen und Entfernen stehen mit Prüfsumme im Protokoll.
 - Unveränderbarkeit: Datenbank-Trigger verhindern Änderung/Löschung festgeschriebener Belege, Positionen,
   Zahlungen, Mahnungen und Protokolleinträge; Nummernkreise können nicht zurückgesetzt werden. Die Trigger
   werden bei jedem Programmstart aus der mitgelieferten Definition neu angelegt.
@@ -82,7 +84,7 @@
   wird nach dem Schreiben geprüft. ZIP mit Datenbank und Archiv nach
   `[…Sicherungsordner…]`; Aufbewahrung 30 tägliche + 12 monatliche Sicherungen.
   Zusätzliche Sicherung […externe Festplatte, Rhythmus…].
-- **Rücksicherung**: über „Export & Sicherung → Aus Sicherung wiederherstellen“; vorheriger Stand wird aufbewahrt.
+- **Rücksicherung**: über „Einstellungen → Datensicherung → Aus Sicherung wiederherstellen“; vorheriger Stand wird aufbewahrt.
   Test der Rücksicherung zuletzt am […Datum…].
 - **Zugriffsschutz**: Windows-Benutzerkonto mit Passwort […], Festplattenverschlüsselung […BitLocker ja/nein…].
   Verschlüsselte Sicherungen: Passwort getrennt vom PC aufbewahrt […wo?…]; im Programm ist es an das

@@ -99,11 +99,12 @@ def save_customer(con: sqlite3.Connection, data: dict, *, mark_modified: bool = 
 
 
 def deactivate_customer(con: sqlite3.Connection, cid: int) -> None:
-    """Kunden mit Belegen, Fahrten oder Notizen werden nur deaktiviert (Bezug bleibt erhalten)."""
+    """Kunden mit Belegen, Fahrten, Notizen oder Dateien werden nur deaktiviert (Bezug bleibt erhalten)."""
     with transaction(con):
         used = con.execute("SELECT (SELECT COUNT(*) FROM document WHERE customer_id=?) + (SELECT COUNT(*) FROM trip "
-                           "WHERE customer_id=?) + (SELECT COUNT(*) FROM note WHERE customer_id=?)",
-                           (cid, cid, cid)).fetchone()[0]
+                           "WHERE customer_id=?) + (SELECT COUNT(*) FROM note WHERE customer_id=?) + "
+                           "(SELECT COUNT(*) FROM customer_file WHERE customer_id=?)",
+                           (cid, cid, cid, cid)).fetchone()[0]
         if used:
             con.execute("UPDATE customer SET active=0 WHERE id=?", (cid,))
             audit.log(con, "deactivate", "customer", cid)

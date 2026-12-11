@@ -136,11 +136,45 @@ def test_dashboard_revenue_card(gui):
     payments.add_payment(ctx.con, did, date.today().isoformat(), "720")
     dash = Dashboard(ctx, lambda *_: None)
     m = date.today().month
-    assert dash.rev_cells[1][m - 1].text() == "720 €" and dash.rev_cells[1][12].text() == "720 €"
-    if m < 12:
-        assert dash.rev_cells[1][m].text() == ""            # zukünftige Monate bleiben leer
-    assert dash.rev_cells[0][12].text() == "–"              # Vorjahr ohne Umsatz
+    chart = dash.rev_chart
+    vis = chart.visible_months()
+    assert vis[m - 1] == 72000 and all(v is None for v in vis[m:])     # zukünftige Monate ohne Säule
+    assert chart.prev_months == [0] * 12                                 # Vorjahr ohne Umsatz
+    assert "720,00 €" in dash.rev_sum.text()
+    assert "720,00 €" in chart.tooltip_text(m - 1) and f"{date.today().year - 1}: 0,00 €" in chart.tooltip_text(m - 1)
+    chart.resize(600, 200)
+    assert chart.month_at(chart.LEFT + 1) == 0 and chart.month_at(599 - chart.RIGHT) == 11 and chart.month_at(5) == -1
+    chart.grab()                                                         # zeichnet ohne Fehler
     assert "Hochrechnung" in dash.rev_proj.text()
+
+
+def test_chart_axis_steps():
+    from app.ui.widgets import nice_step
+    assert nice_step(0) == 100_000
+    assert nice_step(72000) == 20000                                     # 720 € -> Raster 200 €
+    assert nice_step(1_234_500) == 500_000                               # 12.345 € -> 5.000 €
+    assert nice_step(400_000) == 100_000
+
+
+def test_cell_editor_has_room_for_text(gui):
+    """Beim Tippen in einer Tabellenzelle (z.B. Positionsbezeichnung) darf die Schrift nicht abgeschnitten sein."""
+    app, ctx, log, mp, tmp = gui
+    from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QTableWidget, QTableWidgetItem
+    from app.ui import theme
+    t = QTableWidget(1, 1)
+    t.setStyleSheet(theme.STYLE)                                         # Stil der App
+    t.setItem(0, 0, QTableWidgetItem("Heizlast gjpqy"))
+    t.resize(400, 120)
+    t.show()
+    app.processEvents()
+    t.editItem(t.item(0, 0))
+    app.processEvents()
+    ed = t.findChild(QLineEdit)
+    opt = QStyleOptionFrame()
+    ed.initStyleOption(opt)
+    room = ed.style().subElementRect(QStyle.SE_LineEditContents, opt, ed).height()
+    assert room >= ed.fontMetrics().height(), (room, ed.fontMetrics().height())
+    t.hide()
 
 
 # ------------------------------------------------------------------ Logo-Größe, Randbeschnitt, Muster-PDF
@@ -230,22 +264,34 @@ def test_full_category_list_with_accounts():
     assert keys[0] == "waren"                                     # Reihenfolge wie in der Anlage EÜR
     for c in expenses.CATEGORIES:
         assert re.fullmatch(r"[34]\d{3}", c.skr03) and re.fullmatch(r"[56]\d{3}", c.skr04), c.key
-    assert expenses.CAT["waren"].accounts == "SKR03 3200"
+    w = expenses.CAT["waren"]
+    assert (w.account(), w.account("skr04")) == ("3200", "5200")
+    assert w.choice_label() == "3200 · Wareneinkauf, Handelsware, Material"
+    assert w.choice_label("skr04").startswith("5200 · ")
     # Stichproben gegen DATEV-Kontenrahmen 2026 (SKR03 Art.-Nr. 11174, SKR04 Art.-Nr. 11175)
     assert (expenses.CAT["homeoffice"].skr03, expenses.CAT["homeoffice"].skr04) == ("4287", "6347")  # Tagespauschale
-    assert "4288" in expenses.CAT["homeoffice"].hint                                                  # Arbeitszimmer
-    assert "4195" in expenses.CAT["personal"].hint and "4380" in expenses.CAT["beitraege"].hint
-    assert expenses.Category("x", "x", "x").accounts == ""
+    assert "4288" in expenses.CAT["homeoffice"].hint_for()                                            # Arbeitszimmer
+    p = expenses.CAT["personal"]
+    assert "4195" in p.hint_for() and "4144" in p.hint_for() and "{" not in p.hint_for()
+    assert "6035" in p.hint_for("skr04") and "6171" in p.hint_for("skr04") and "4195" not in p.hint_for("skr04")
+    assert "4380" in expenses.CAT["beitraege"].hint_for() and "6420" in expenses.CAT["beitraege"].hint_for("skr04")
+    assert "6348" in expenses.CAT["homeoffice"].hint_for("skr04")
+    assert expenses.Category("x", "Ohne", "x").choice_label() == "Ohne"
 
 
 def test_accounts_in_euer_values_and_pdf(con, tmp_path):
+    from app.db.database import set_setting
     from app.services import expenses
     expenses.save_expense(con, {"exp_date": "2026-05-01", "supplier": "Druckerei", "category": "werbung", "amount_cents": 5000})
     expenses.save_expense(con, {"exp_date": "2026-10-15", "supplier": "Technik", "category": "afa",
                                 "amount_cents": 120000, "useful_life": 3})
     areas = {a.key: a for a in expenses.euer_values(con, 2026)["areas"]}
-    assert areas["werbung"].accounts == "SKR03 4600"
-    assert areas["afa"].accounts == "SKR03 4830"
+    assert areas["werbung"].account == "4600" and areas["afa"].account == "4830"
+    set_setting(con, "datev.kontenrahmen", "skr04")
+    v = expenses.euer_values(con, 2026)
+    assert v["chart"] == "SKR04" and {a.key: a.account for a in v["areas"]}["werbung"] == "6600"
+    set_setting(con, "datev.kontenrahmen", "unsinn")                       # ungültig: SKR03
+    assert expenses.chart(con) == "skr03"
     assert expenses.write_euer_pdf(con, 2026, tmp_path / "e.pdf").exists()
 
 
@@ -268,8 +314,53 @@ def test_euer_page_shows_accounts(gui):
                                     "amount_cents": 11900})
     page = EuerPage(ctx)
     page.year.setCurrentIndex(page.year.findData(last))
-    assert page.table.item(1, 2).text() == "SKR03 3200" and page.table.item(1, 3).text() == "119,00 €"
+    assert page.table.item(1, 2).text() == "3200" and page.table.item(1, 3).text() == "119,00 €"
+    assert "Kontonummern: DATEV SKR03" in page.intro.text()
     assert page.table.item(0, 2).text() == ""                            # Einnahmen ohne Konto
     dlg = ExpenseDialog(None, ctx)
     dlg.category.setCurrentIndex(dlg.category.findData("beratung"))
-    assert "SKR03 4950" in dlg.cat_hint.text() and "SKR04" not in dlg.cat_hint.text()
+    assert "SKR0" not in dlg.cat_hint.text() and "DATEV SKR03" in dlg.chart_lbl.text()
+    assert dlg.category.currentText() == "4950 · Steuerberatung, Rechtsberatung, Buchhaltung"
+    dlg.category.setCurrentIndex(dlg.category.findData("personal"))
+    assert "Konto 4195" in dlg.cat_hint.text()
+
+    # Kontenrahmen in den Einstellungen umstellen: alle Anzeigen folgen
+    from app.ui.expenses_page import ExpensesPage
+    from app.ui.settings_page import SettingsPage
+    exp_page = ExpensesPage(ctx)
+    assert exp_page.cat.itemText(exp_page.cat.findData("waren")).startswith("3200 · ")
+    settings = SettingsPage(ctx)
+    settings.chart.setCurrentIndex(settings.chart.findData("skr04"))
+    assert settings.save(quiet=True)
+    assert exp_page.cat.itemText(exp_page.cat.findData("waren")).startswith("5200 · ")   # über ctx.changed()
+    page.reload()
+    assert page.table.item(1, 2).text() == "5200" and "DATEV SKR04" in page.intro.text()
+    dlg = ExpenseDialog(None, ctx)
+    dlg.category.setCurrentIndex(dlg.category.findData("personal"))
+    assert "Konto 6035" in dlg.cat_hint.text() and dlg.category.currentText().startswith("6030 · ")
+    settings._reload_values()
+    assert settings.chart.currentData() == "skr04"
+
+
+# ------------------------------------------------------------------ DATEV-Erlöskonto 8195 → 8192
+def test_datev_revenue_account_updated_once(con):
+    from app.db import database
+    from app.db.database import get_setting, set_setting
+    assert get_setting(con, "datev.konto_erloes") == "8192"                 # neue Datenbank
+    assert not con.execute("SELECT 1 FROM audit_log WHERE data LIKE '%8195%'").fetchone()
+
+    def older_version(value):                                               # Stand vor 2.6.1
+        set_setting(con, "datev.konto_erloes", value)
+        con.execute("DELETE FROM settings WHERE key='seed.datev_erloes_8192'")
+        database.init_db(con)
+
+    older_version("8195")
+    assert get_setting(con, "datev.konto_erloes") == "8192"
+    assert con.execute("SELECT COUNT(*) FROM audit_log WHERE data LIKE '%nicht mehr bebuchbar%'").fetchone()[0] == 1
+    set_setting(con, "datev.konto_erloes", "8195")                          # bewusst wieder 8195: bleibt
+    database.init_db(con)
+    assert get_setting(con, "datev.konto_erloes") == "8195"
+    older_version("8400")                                                    # eigenes Konto: bleibt
+    assert get_setting(con, "datev.konto_erloes") == "8400"
+    from app.services import audit
+    assert audit.verify(con)[0]                                             # Protokollkette intakt

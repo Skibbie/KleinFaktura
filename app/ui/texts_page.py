@@ -355,18 +355,6 @@ class ArticleTab(_FormGuard, QWidget):
             self.reload()
 
 
-class TextsPage(QWidget):
-    def __init__(self, ctx: Ctx):
-        super().__init__()
-        lay = QVBoxLayout(self)
-        lay.addWidget(page_title("Textbausteine"))
-        self.tb_tab = TextblockTab(ctx)
-        lay.addWidget(self.tb_tab, 1)
-
-    def confirm_leave(self) -> bool:
-        return self.tb_tab.confirm_leave()
-
-
 class ArticlesPage(QWidget):
     """Eigener Menüeintrag „Artikel / Leistungen“."""
 

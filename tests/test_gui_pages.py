@@ -271,8 +271,7 @@ def test_export_page_exports_and_verify(gui):
     from app.ui.export_page import ExportPage
     doc = _overdue_invoice(ctx.con)
     payments.add_payment(ctx.con, doc["id"], date.today().isoformat(), "40")
-    calls = []
-    page = ExportPage(ctx, calls.append)
+    page = ExportPage(ctx)
     names = [tmp / "u.xlsx", tmp / "u.csv", tmp / "d.csv", tmp / "g.zip"]
     _file_dialog(mp, save_names=names)
     page.revenue("xlsx")
@@ -290,7 +289,6 @@ def test_export_page_exports_and_verify(gui):
     page.gobd()
     assert len(_texts(log, "critical")) == 3
     page.procdoc()
-    page.open_dir()
 
     page.verify()
     ok = _texts(log, "information")[-1]
@@ -304,16 +302,17 @@ def test_export_page_exports_and_verify(gui):
     assert "✗ Archiv" in bad and "wurde verändert" in bad and "✓ Belege stimmen" in bad
 
 
-def test_export_page_backup_and_restore(gui):
+def test_backup_panel_backup_and_restore(gui):
     app, ctx, log, mp, tmp = gui
     from PySide6.QtWidgets import QInputDialog
     from app.db.database import set_setting
     from app.services import backup, backup_crypto, secret
-    from app.ui.export_page import ExportPage
+    from app.ui.backup_panel import BackupPanel
     set_setting(ctx.con, "backup.dir", str(tmp / "bk"))
     _overdue_invoice(ctx.con)
     calls = []
-    page = ExportPage(ctx, calls.append)
+    page = BackupPanel(ctx, calls.append)
+    page.open_dir()
     assert "Noch keine Sicherung" in page.backups.item(0).text() and "noch keine" in page.backup_info.text()
     page.do_backup()                                         # im Hintergrund, mit eigener Verbindung
     plain_backup = backup.list_backups(ctx.con)[0]

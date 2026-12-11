@@ -7,6 +7,7 @@ Hinweis: keine Steuerberatung – Zuordnung im Zweifel mit dem Steuerberater kl�
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 import sqlite3
 from dataclasses import dataclass
@@ -28,12 +29,33 @@ class Category:
     hint: str = ""
     kind: str = ""    # km / afa / bewirtung / gwg
     skr03: str = ""   # DATEV-Standardkonto (geprüft gegen DATEV-Kontenrahmen 2026, Art.-Nr. 11174 / 11175)
-    skr04: str = ""   # derzeit nicht angezeigt: der DATEV-Export arbeitet mit SKR03
+    skr04: str = ""
 
-    @property
-    def accounts(self) -> str:
-        """z.B. „SKR03 3200“ (leer ohne Kontenangabe) – passend zum DATEV-Export, der SKR03 verwendet."""
-        return f"SKR03 {self.skr03}" if self.skr03 else ""
+    def account(self, chart: str = "skr03") -> str:
+        """Kontonummer im gewählten Kontenrahmen (skr03 / skr04)."""
+        return self.skr04 if chart == "skr04" else self.skr03
+
+    def hint_for(self, chart: str = "skr03") -> str:
+        """Hinweis mit Zusatzkonten im gewählten Kontenrahmen: „{4195|6035}“ wird zu 4195 bzw. 6035."""
+        return re.sub(r"\{(\d{4})\|(\d{4})\}", lambda m: m.group(2 if chart == "skr04" else 1), self.hint)
+
+    def choice_label(self, chart: str = "skr03") -> str:
+        """Eintrag in Auswahllisten, z.B. „3200 · Wareneinkauf, Handelsware, Material“."""
+        nr = self.account(chart)
+        return f"{nr} · {self.label}" if nr else self.label
+
+
+CHARTS = {"skr03": "SKR03", "skr04": "SKR04"}
+
+
+def chart(con: sqlite3.Connection) -> str:
+    """Eingestellter DATEV-Kontenrahmen für die Anzeige der Kontonummern (skr03 / skr04)."""
+    v = get_setting(con, "datev.kontenrahmen", "skr03")
+    return v if v in CHARTS else "skr03"
+
+
+def chart_hint(con: sqlite3.Connection) -> str:
+    return f"Kontonummern: DATEV {CHARTS[chart(con)]} (Einstellungen → Steuer und Belege)"
 
 
 # Reihenfolge wie die Betriebsausgaben in der Anlage EÜR. Für Kleinunternehmer selten nötige Bereiche (Gebäude-AfA,
@@ -46,8 +68,8 @@ CATEGORIES: list[Category] = [
     Category("fremdleistung", "Fremdleistungen, Subunternehmer", "Bezogene Fremdleistungen",
              "Arbeiten, die ein anderer Betrieb für Ihre Kundenaufträge erledigt", skr03="3100", skr04="5900"),
     Category("personal", "Personal, Aushilfen, Minijob", "Ausgaben für eigenes Personal",
-             "Löhne und Abgaben, nicht für Ihre eigene Arbeit. Minijob: Löhne SKR03 4195, Abgaben an die "
-             "Minijob-Zentrale SKR03 4144", skr03="4190", skr04="6030"),
+             "Löhne und Abgaben, nicht für Ihre eigene Arbeit. Minijob: Löhne Konto {4195|6035}, Abgaben an die "
+             "Minijob-Zentrale Konto {4144|6171}", skr03="4190", skr04="6030"),
     Category("afa", "Anschaffung über 800 € netto", "Abschreibung (AfA) auf bewegliche Wirtschaftsgüter",
              "z.B. Laptop, Maschine, Werkzeug – wird über die Nutzungsdauer verteilt", kind="afa", skr03="4830", skr04="6220"),
     Category("gwg", "Anschaffung bis 800 € netto", "Geringwertige Wirtschaftsgüter (Sofortabzug)",
@@ -66,7 +88,7 @@ CATEGORIES: list[Category] = [
              "z.B. Leihmaschine, Kopierer-Leasing", skr03="4960", skr04="6835"),
     Category("beitraege", "Versicherungen, Beiträge, Gebühren", "Beiträge, Gebühren, Abgaben und Versicherungen (ohne solche für Gebäude und Kfz)",
              "z.B. Betriebshaftpflicht, Kammer, Verband, Genehmigungen; keine privaten Versicherungen. "
-             "Beiträge (Kammer, Verband): SKR03 4380", skr03="4360", skr04="6400"),
+             "Beiträge (Kammer, Verband): Konto {4380|6420}", skr03="4360", skr04="6400"),
     Category("werbung", "Werbung, Anzeigen, Website", "Werbekosten (z.B. Inserate, Werbespots, Plakate)",
              "z.B. Flyer, Anzeigen, Werbeschilder, Website-Erstellung", skr03="4600", skr04="6600"),
     Category("uebrige", "Sonstiges: Büro, Porto, Software, Kontogebühren", "Übrige unbeschränkt abziehbare Betriebsausgaben",
@@ -78,7 +100,7 @@ CATEGORIES: list[Category] = [
     Category("verpflegung", "Verpflegungspauschale (Dienstreise)", "Verpflegungsmehraufwendungen",
              "Pauschale 14 € ab 8 Stunden Abwesenheit, 28 € für volle Tage; keine Restaurantbelege", skr03="4674", skr04="6674"),
     Category("homeoffice", "Homeoffice-Pauschale / Arbeitszimmer", "Arbeitszimmer / Homeoffice-Pauschale",
-             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr. Häusliches Arbeitszimmer: SKR03 4288",
+             "Pauschale 6 € je Tag, höchstens 1.260 € im Jahr. Häusliches Arbeitszimmer: Konto {4288|6348}",
              skr03="4287", skr04="6347"),
     Category("kfz", "Kosten betriebliches Fahrzeug", "Kfz-Kosten (betriebliches Fahrzeug)",
              "Treibstoff, Versicherung, Steuer, Reparatur", skr03="4500", skr04="6500"),
@@ -261,13 +283,14 @@ class EuerArea:
     amount_cents: int
     count: int
     note: str = ""
-    accounts: str = ""   # DATEV-Standardkonto, z.B. „SKR03 3200“
+    account: str = ""    # DATEV-Konto im eingestellten Kontenrahmen, z.B. „3200“
 
 
 def euer_values(con: sqlite3.Connection, year: int) -> dict:
     y = f"{year:04d}"
     income = con.execute("SELECT COALESCE(SUM(amount_cents),0) FROM payment WHERE substr(pay_date,1,4)=?", (y,)).fetchone()[0]
     areas: list[EuerArea] = []
+    ch = chart(con)
     for c in CATEGORIES:
         if c.kind == "afa":
             total, n = 0, 0
@@ -277,7 +300,7 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
                     total += part
                     n += 1
             if n:
-                areas.append(EuerArea(c.key, c.area, total, n, "Jahresanteil der Abschreibungen", accounts=c.accounts))
+                areas.append(EuerArea(c.key, c.area, total, n, "Jahresanteil der Abschreibungen", account=c.account(ch)))
             continue
         row = con.execute("SELECT COALESCE(SUM(amount_cents),0), COUNT(*), COALESCE(SUM(CAST(REPLACE(km, ',', '.') AS REAL)),0) "
                           "FROM expense WHERE category=? AND substr(exp_date,1,4)=?", (c.key, y)).fetchone()
@@ -292,11 +315,11 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
         if c.kind == "bewirtung":
             deductible = int((Decimal(total) * Decimal("0.7")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             note = f"davon abziehbar 70 %: {deductible / 100:.2f} €, nicht abziehbar 30 %: {(total - deductible) / 100:.2f} €".replace(".", ",")
-            areas.append(EuerArea(c.key, c.area, total, n, note, accounts=c.accounts))
+            areas.append(EuerArea(c.key, c.area, total, n, note, account=c.account(ch)))
             continue
         if c.kind == "km":
             note = f"{km:,.0f}".replace(",", ".") + " km, Nachweis im Reiter „Fahrten“"
-        areas.append(EuerArea(c.key, c.area, total, n, note, accounts=c.accounts))
+        areas.append(EuerArea(c.key, c.area, total, n, note, account=c.account(ch)))
     deductible_total = 0
     for a in areas:
         if a.key == "bewirtung":
@@ -306,7 +329,7 @@ def euer_values(con: sqlite3.Connection, year: int) -> dict:
     missing_receipts = con.execute(
         "SELECT COUNT(*) FROM expense WHERE substr(exp_date,1,4)=? AND (receipt_path IS NULL OR receipt_path='') "
         "AND category NOT IN ('fahrt','homeoffice')", (y,)).fetchone()[0]
-    return {"year": year, "income_cents": income, "areas": areas, "expense_cents": deductible_total,
+    return {"year": year, "chart": CHARTS[ch], "income_cents": income, "areas": areas, "expense_cents": deductible_total,
             "profit_cents": income - deductible_total, "missing_receipts": missing_receipts,
             "locked": is_locked(con, year)}
 
