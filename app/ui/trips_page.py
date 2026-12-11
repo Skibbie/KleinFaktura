@@ -78,7 +78,7 @@ class TripDialog(GuardedDialog, QDialog):
         self.purpose.addItems([""] + repo.text_choices(ctx.con, trips.PURPOSE_CATEGORY))
         self.purpose.setCurrentText(self.trip.get("purpose", ""))
         self.remember_purpose = QCheckBox("In Textbausteine übernehmen")
-        self.remember_purpose.setToolTip("Neuer Anlass steht danach in der Auswahl (Textbausteine → Anlass Fahrt)")
+        self.remember_purpose.setToolTip("Neuer Anlass steht danach in der Auswahl (Einstellungen → Textbausteine → Anlass Fahrt)")
         self.remember_purpose.setChecked(get_setting(ctx.con, "textblock.remember_default", "1") == "1")
         self.km_one_way = QLineEdit(trips.fmt_km(self.trip.get("km_one_way") or self.trip.get("km") or "")
                                     if (self.trip.get("km_one_way") or self.trip.get("km")) else "")

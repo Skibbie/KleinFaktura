@@ -33,7 +33,7 @@ Datenbank (die Daten bleiben unverändert).
 | Energieberatung | Artikel wie Heizlastberechnung und hydraulischer Abgleich, passende Fahrtanlässe, Kundenimport aus Hottgenroth |
 
 Beim ersten Wählen eines Profils kommen dessen Startwerte dazu. Ein Wechsel löscht nichts; alles lässt sich unter
-„Artikel / Leistungen“ und „Textbausteine“ frei anpassen.
+„Artikel / Leistungen“ und „Einstellungen → Textbausteine“ frei anpassen.
 
 ## Funktionen
 | Bereich | Inhalt |
@@ -66,7 +66,7 @@ in E-Mail-Vorlagen zusätzlich `{belegart} {betreff}`, in Mahnungen zusätzlich 
 
 Im Programm muss man sie nicht auswendig kennen: Wer in einem Textfeld `{` tippt, bekommt eine Auswahlliste mit
 Erklärung (im Beleg auch mit dem aktuellen Wert); weitertippen filtert, Enter oder Tab setzt ein. Der Knopf
-„Platzhalter…“ (unter Textbausteine, im Beleg und bei den E-Mail-Vorlagen) zeigt alle Platzhalter als durchsuchbare
+„Platzhalter…“ (unter Einstellungen → Textbausteine, im Beleg und bei den E-Mail-Vorlagen) zeigt alle Platzhalter als durchsuchbare
 Übersicht und fügt den gewählten an der Cursorposition ein. Das Verzeichnis steht in
 `app/services/placeholder_catalog.py`; ein Test prüft, dass es zu den tatsächlich ersetzten Werten passt.
 

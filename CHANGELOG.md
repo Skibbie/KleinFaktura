@@ -5,6 +5,30 @@ automatisch als Beschreibung übernommen. Neue Einträge zuerst unter `## [Unver
 
 ## [Unveröffentlicht]
 
+## [2.7.0] – 2026-12-11
+
+- Übersicht: Umsatz je Monat als Säulendiagramm, Vorjahr (grau) neben dem laufenden Jahr (grün); beim Überfahren
+  eines Monats stehen die genauen Beträge im Hinweis. Darunter Summe und Hochrechnung wie bisher
+- Beim Bearbeiten direkt in einer Tabellenzelle (z.B. Positionsbezeichnung in Rechnung und Angebot) ist die Schrift
+  nicht mehr unten abgeschnitten
+- Einstellungen aufgeräumt: DATEV (Kontenrahmen, Exportkonten, Berater/Mandant) steht unter „Steuer und Belege“;
+  die Datensicherung liegt komplett im Reiter „Datensicherung“ (Einstellungen, „Jetzt sichern“, Wiederherstellen,
+  vorhandene Sicherungen, Speicherorte). Der Menüpunkt heißt jetzt „Export“ und enthält Buchhaltungs- und GoBD-Export
+  sowie die Integritätsprüfung. Ohne Hottgenroth-Anbindung heißt der letzte Reiter „Programm-Updates“
+- Textbausteine sind ein Reiter der Einstellungen (statt eigener Menüpunkt). Jeder Reiter hat einen eigenen
+  „Speichern“-Knopf; wer einen Reiter mit ungespeicherten Änderungen verlässt, wird gefragt (Speichern / Verwerfen /
+  Abbrechen)
+- Kunden: neuer Reiter „Dateien“ für PDFs und Fotos (JPG, PNG, HEIC), z.B. Baustellenbilder oder Unterlagen.
+  Mehrere Dateien auf einmal per Knopf oder aus dem Explorer hineinziehen, Doppelklick öffnet. Die Dateien liegen
+  im Datenordner, kommen mit in die Datensicherung und werden von „Integrität prüfen“ mit geprüft; Entfernen steht im
+  Protokoll. Kunden mit Dateien werden beim Entfernen nur deaktiviert
+- DATEV-Kontenrahmen einstellbar (Einstellungen → Steuer und Belege: SKR03 oder SKR04). Kontonummern bei Ausgaben und
+  EÜR-Werten ohne Vorsatz, in den Kategorie-Auswahllisten vorangestellt (z.B. „3200 · Wareneinkauf …“); je Seite ein
+  Hinweis, welcher Kontenrahmen gemeint ist
+- DATEV-Export: Standard-Erlöskonto jetzt 8192 „Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG“. Das
+  bisherige 8195 ist im DATEV-Kontenrahmen 2026 nicht mehr ohne Weiteres bebuchbar; wer es unverändert übernommen
+  hatte, wird beim Start einmalig umgestellt (im Protokoll vermerkt), eigene Konten bleiben
+
 ## [2.6.0] – 2026-12-10
 
 - Ausgaben: alle für Kleinunternehmer wichtigen Bereiche der Anlage EÜR als Kategorie, neu u. a. „Wareneinkauf,

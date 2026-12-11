@@ -114,7 +114,7 @@ def export_datev(con: sqlite3.Connection, path: Path, year: int) -> Path:
     """DATEV-Buchungsstapel (EXTF, Version 700) – Ist-Prinzip: Zahlungseingänge Bank an Erlöse.
     Was über den Rechnungsbetrag hinaus gezahlt wird (Mahngebühren, Überzahlung), geht auf ein eigenes Konto."""
     bank = get_setting(con, "datev.konto_bank", "1200")
-    erloes_ku = get_setting(con, "datev.konto_erloes", "8195")
+    erloes_ku = get_setting(con, "datev.konto_erloes", "8192")
     sonstige = get_setting(con, "datev.konto_sonstige", "2700")
     berater = get_setting(con, "datev.berater", "1001")
     mandant = get_setting(con, "datev.mandant", "1")

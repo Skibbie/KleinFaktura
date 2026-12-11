@@ -19,3 +19,6 @@ archiv/
 SHA256SUMS.txt*
 *Signaturschluessel*
 .coverage
+
+# Beispieldaten (tools/make_demo_data.py)
+demo-daten/

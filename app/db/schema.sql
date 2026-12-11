@@ -336,3 +336,17 @@ CREATE TABLE IF NOT EXISTS note (
     updated_at  TEXT DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS ix_note_customer ON note(customer_id);
+
+-- ---------------------------------------------------------------------------
+-- Dateien zum Kunden (Fotos, PDFs; keine Buchungsbelege, dürfen gelöscht werden)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS customer_file (
+    id          INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customer(id),
+    name        TEXT NOT NULL,                -- ursprünglicher Dateiname (Anzeige)
+    path        TEXT NOT NULL,                -- Ablage unter archiv/kunden/<Kunde>/
+    sha256      TEXT,
+    size        INTEGER DEFAULT 0,
+    added_at    TEXT DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS ix_customer_file_customer ON customer_file(customer_id);

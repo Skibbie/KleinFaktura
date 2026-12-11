@@ -15,7 +15,7 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 # Bei jeder Schemaänderung erhöhen (PRAGMA user_version). 1 = Stand 1.0.0 inkl. Fahrten, 2 = Notizen (1.1.0),
 # 3 = Artikelkategorien.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class NewerDatabaseError(RuntimeError):
@@ -42,7 +42,11 @@ def _v3_article_category(con: sqlite3.Connection) -> None:
         add_column(con, "article", "category", "TEXT DEFAULT ''")   # fehlt die Tabelle, legt schema.sql sie an
 
 
-MIGRATIONS: dict = {3: _v3_article_category}
+def _v4_customer_files(con: sqlite3.Connection) -> None:
+    """Version 4: Dateien zum Kunden. Nur eine neue Tabelle (customer_file) – die legt schema.sql an."""
+
+
+MIGRATIONS: dict = {3: _v3_article_category, 4: _v4_customer_files}
 
 
 def migrate(con: sqlite3.Connection, current: int, target: int | None = None) -> None:
@@ -129,9 +133,10 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "expense.km_rate": "0,30",
     # Textbausteine: Haken „In Textbausteine übernehmen“ unter Eingabefeldern standardmäßig gesetzt
     "textblock.remember_default": "1",
-    # DATEV (SKR03: 1200 Bank, 8195 Erlöse Kleinunternehmer)
+    # DATEV (SKR03: 1200 Bank, 8192 Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG)
+    "datev.kontenrahmen": "skr03",  # Anzeige der Kontonummern bei Ausgaben/EÜR (skr03 / skr04)
     "datev.konto_bank": "1200",
-    "datev.konto_erloes": "8195",
+    "datev.konto_erloes": "8192",
     "datev.konto_sonstige": "2700",  # Mahngebühren / Überzahlungen (SKR03 Sonstige Erträge)
     "datev.berater": "1001",
     "datev.mandant": "1",
@@ -274,6 +279,7 @@ def init_db(con: sqlite3.Connection) -> None:
         if is_new:
             apply_profile(con, get_setting(con, "profile"))
         _seed_once(con)  # nach den Standard-Textbausteinen (die nur in leere Tabellen kommen)
+        _update_datev_revenue_account(con)
 
 
 def _protect_secrets(con: sqlite3.Connection) -> None:
@@ -290,6 +296,21 @@ def _seed_once(con: sqlite3.Connection) -> None:
     if con.execute("SELECT 1 FROM settings WHERE key='seed.fahrt_anlass'").fetchone() is None:
         _add_trip_purposes(con, profile(con).trip_purposes)
         set_setting(con, "seed.fahrt_anlass", "1")
+
+
+def _update_datev_revenue_account(con: sqlite3.Connection) -> None:
+    """Einmalig: Das frühere Standard-Erlöskonto 8195 ist im DATEV-Kontenrahmen SKR03 2026 ein Konto mit
+    allgemeiner Funktion („R“, ohne zugeteilte Funktion nicht bebuchbar). Wer den Standard unverändert übernommen
+    hatte, bekommt 8192 „Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG“. Selbst eingetragene andere
+    Konten bleiben, und wer danach bewusst wieder 8195 einträgt, wird nicht erneut umgestellt."""
+    if con.execute("SELECT 1 FROM settings WHERE key='seed.datev_erloes_8192'").fetchone():
+        return
+    if get_setting(con, "datev.konto_erloes") == "8195":
+        from app.services import audit
+        set_setting(con, "datev.konto_erloes", "8192")
+        audit.log(con, "settings", "settings", None, {"datev.konto_erloes": "8192",
+                                                      "grund": "8195 im DATEV-Kontenrahmen 2026 nicht mehr bebuchbar"})
+    set_setting(con, "seed.datev_erloes_8192", "1")
 
 
 def legacy_logo_candidates() -> list[Path]:

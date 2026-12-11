@@ -52,18 +52,18 @@ def test_settings_tabs_and_texts(gui):
     app, ctx, log, mp, tmp = gui
     from app.db.database import set_setting
     from app.ui.expenses_page import EuerPage
-    from app.ui.export_page import ExportPage
     from app.ui.settings_page import SettingsPage
     sp = SettingsPage(ctx)
     assert [sp.tabs.tabText(i) for i in range(sp.tabs.count())] == \
-        ["Firma", "Steuer und Belege", "E-Mail und PDF", "Datensicherung", "Schnittstellen und Updates", "Hinweise"]
+        ["Firma", "Steuer und Belege", "E-Mail und PDF", "Textbausteine", "Datensicherung", "Programm-Updates", "Hinweise"]
     euer = EuerPage(ctx)
     assert "Kleinunternehmer" in euer.intro.text() and " du " not in euer.intro.text()
     set_setting(ctx.con, "tax.mode", "regel")
     euer.reload()
     assert "eingeschränkte Unterstützung" in euer.intro.text()
     set_setting(ctx.con, "backup.dir", str(tmp / "leer"))           # eigener, leerer Sicherungsordner
-    page = ExportPage(ctx, lambda action: None)
+    sp.backup_panel.reload()
+    page = sp.backup_panel
     assert page.backups.count() == 1 and "Noch keine Sicherung" in page.backups.item(0).text()
 
 

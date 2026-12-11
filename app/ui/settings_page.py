@@ -127,7 +127,7 @@ CLOUD_FOLDERS = ("onedrive", "dropbox", "google drive", "googledrive", "icloud",
 
 
 class SettingsPage(QWidget):
-    def __init__(self, ctx: Ctx):
+    def __init__(self, ctx: Ctx, restart_cb=None):
         super().__init__()
         self.ctx = ctx
         outer = QVBoxLayout(self)
@@ -177,6 +177,8 @@ class SettingsPage(QWidget):
         f.addRow(hint)
         lay.addWidget(g)
 
+        self._save_row(lay)
+
         lay = self._tab("Steuer und Belege")
         g = QGroupBox("Steuer")
         f = QFormLayout(g)
@@ -205,6 +207,27 @@ class SettingsPage(QWidget):
         self.ku_basis.setCurrentIndex(0 if get_setting(ctx.con, "ku.basis") == "ist" else 1)
         f.addRow("Umsatzermittlung", self.ku_basis)
         lay.addWidget(g)
+
+        g = QGroupBox("DATEV (Kontonummern und Export)")
+        f = QFormLayout(g)
+        from app.services.expenses import CHARTS
+        self.chart = QComboBox()
+        for key, label in CHARTS.items():
+            self.chart.addItem(label, key)
+        self.chart.setCurrentIndex(max(0, self.chart.findData(get_setting(ctx.con, "datev.kontenrahmen"))))
+        f.addRow("DATEV-Kontenrahmen", self.chart)
+        chart_hint = QLabel("Bestimmt die Kontonummern bei Ausgaben und EÜR-Werten. Die Konten für den DATEV-Export "
+                            "darunter bitte passend eintragen (SKR04 z.B. Bank 1800, Erlöse Kleinunternehmer 4184).")
+        chart_hint.setObjectName("muted")
+        chart_hint.setWordWrap(True)
+        f.addRow(chart_hint)
+        for key, label in [("datev.konto_bank", "DATEV Konto Bank"), ("datev.konto_erloes", "DATEV Erlöskonto"),
+                           ("datev.konto_sonstige", "DATEV Konto Mahngebühren / Überzahlung"),
+                           ("datev.berater", "DATEV Beraternummer"), ("datev.mandant", "DATEV Mandantennummer")]:
+            self.edits[key] = QLineEdit(get_setting(ctx.con, key))
+            f.addRow(label, self.edits[key])
+        lay.addWidget(g)
+
 
         g = QGroupBox("Belege")
         f = QFormLayout(g)
@@ -252,6 +275,8 @@ class SettingsPage(QWidget):
         # erst nach dem Einbau: setVisible an Widgets ohne Eltern öffnete sie kurz als eigene Fenster
         self.nr_type.currentIndexChanged.connect(self._update_start_fields)
         self._update_start_fields()
+
+        self._save_row(lay)
 
         lay = self._tab("E-Mail und PDF")
         g = QGroupBox("E-Mail && PDF-Ablage")   # && = sichtbares &
@@ -303,6 +328,13 @@ class SettingsPage(QWidget):
         f.addRow(QLabel("Gilt für neu erfasste Fahrten; bereits erfasste behalten ihren Satz."))
         lay.addWidget(g)
 
+        self._save_row(lay)
+
+        # Textbausteine: eigene Liste mit eigenem „Speichern“ im Editor
+        from app.ui.texts_page import TextblockTab
+        self.tb_tab = TextblockTab(ctx)
+        self.texts_tab = self.tabs.addTab(self.tb_tab, "Textbausteine")
+
         lay = self._tab("Datensicherung")
         g = QGroupBox("Datensicherung")
         f = QFormLayout(g)
@@ -332,17 +364,13 @@ class SettingsPage(QWidget):
             (w.textChanged if isinstance(w, QLineEdit) else w.toggled).connect(self._update_cloud_hint)
         self._update_cloud_hint()
         lay.addWidget(g)
+        self._save_row(lay)
+        from app.ui.backup_panel import BackupPanel
+        self.backup_panel = BackupPanel(ctx, restart_cb or (lambda action: None), self._backup_settings_saved)
+        lay.addWidget(self.backup_panel)
 
         lay = self._tab("Schnittstellen und Updates")
-        g = QGroupBox("Schnittstellen")
-        f = QFormLayout(g)
-        for key, label in [("datev.konto_bank", "DATEV Konto Bank"), ("datev.konto_erloes", "DATEV Erlöskonto"),
-                           ("datev.konto_sonstige", "DATEV Konto Mahngebühren / Überzahlung"),
-                           ("datev.berater", "DATEV Beraternummer"), ("datev.mandant", "DATEV Mandantennummer")]:
-            self.edits[key] = QLineEdit(get_setting(ctx.con, key))
-            f.addRow(label, self.edits[key])
-        lay.addWidget(g)
-
+        self.updates_tab = self.tabs.count() - 1
         self.hottgenroth_box = g = QGroupBox("Hottgenroth (Energieberatung)")
         f = QFormLayout(g)
         for key, label in [("hottgenroth.server", "SQL-Server"), ("hottgenroth.driver", "ODBC-Treiber")]:
@@ -364,6 +392,8 @@ class SettingsPage(QWidget):
         f.addRow("", button("Jetzt nach Updates suchen", lambda: update_ui.check_now(self.window())))
         lay.addWidget(g)
 
+        self._save_row(lay)
+
         lay = self._tab("Hinweise")
         g = QGroupBox("Wichtiger Hinweis")
         f = QVBoxLayout(g)
@@ -378,12 +408,13 @@ class SettingsPage(QWidget):
 
         for tab_lay in self._tab_layouts:
             tab_lay.addStretch(1)
-        outer.addLayout(hbox(None, button("Einstellungen speichern", self.save, primary=True)))
         self._clean = self._snapshot()
+        self._current_tab = self.tabs.currentIndex()
+        self.tabs.currentChanged.connect(self._tab_changed)
 
     def _snapshot(self):
         return ({k: e.text() for k, e in self.edits.items()}, {k: t.toPlainText() for k, t in self.texts.items()},
-                {k: c.isChecked() for k, c in self.checks.items()}, self.logo_size.currentIndex(), self.profile.currentIndex(), self.tax_mode.currentIndex(), self.ku_basis.currentIndex(),
+                {k: c.isChecked() for k, c in self.checks.items()}, self.logo_size.currentIndex(), self.chart.currentIndex(), self.profile.currentIndex(), self.tax_mode.currentIndex(), self.ku_basis.currentIndex(),
                 self.girocode.isChecked(), self.zugferd.isChecked(), self.update_check.isChecked(),
                 tuple(b.state() for b in self.nr_formats.values()))
 
@@ -395,6 +426,7 @@ class SettingsPage(QWidget):
         for key, c in self.checks.items():
             c.setChecked(get_setting(self.ctx.con, key) == "1")
         self.logo_size.setCurrentIndex(max(0, self.logo_size.findData(get_setting(self.ctx.con, "company.logo_size"))))
+        self.chart.setCurrentIndex(max(0, self.chart.findData(get_setting(self.ctx.con, "datev.kontenrahmen"))))
         self.profile.setCurrentIndex(max(0, self.profile.findData(get_setting(self.ctx.con, "profile"))))
         self.tax_mode.setCurrentIndex(0 if get_setting(self.ctx.con, "tax.mode") == "kleinunternehmer" else 1)
         self.ku_basis.setCurrentIndex(0 if get_setting(self.ctx.con, "ku.basis") == "ist" else 1)
@@ -410,7 +442,28 @@ class SettingsPage(QWidget):
         value = get_setting(self.ctx.con, key)
         return secret.unprotect(value) if key in SECRET_KEYS else value
 
+    def _save_row(self, lay):
+        """„Speichern“ am Ende eines Reiters. Es gibt nur einen Speicherstand; da ein Reiter mit Änderungen nur nach
+        Rückfrage verlassen werden kann, betrifft „Speichern“ immer die Änderungen dieses Reiters."""
+        lay.addLayout(hbox(None, button("Speichern", self.save, primary=True)))
+
+    def _tab_changed(self, index: int):
+        prev = self._current_tab
+        if prev == index:
+            return
+        ok = self.tb_tab.confirm_leave() if prev == self.texts_tab else self._confirm_form_leave()
+        if not ok:
+            self.tabs.blockSignals(True)
+            self.tabs.setCurrentIndex(prev)
+            self.tabs.blockSignals(False)
+            return
+        self._current_tab = index
+
     def confirm_leave(self) -> bool:
+        """Beim Verlassen der Einstellungen: Textbausteine und übrige Einstellungen."""
+        return self.tb_tab.confirm_leave() and self._confirm_form_leave()
+
+    def _confirm_form_leave(self) -> bool:
         if self._snapshot() == self._clean:
             return True
         r = ask_save(self, "Die Einstellungen wurden geändert.")
@@ -423,8 +476,20 @@ class SettingsPage(QWidget):
             self._reload_values()
         return True
 
+    def _backup_settings_saved(self) -> bool:
+        """Sichern und Wiederherstellen arbeiten mit den gespeicherten Einstellungen – geänderte erst speichern."""
+        changed = any(self.edits[k].text() != self._stored(k) for k in ("backup.dir", "backup.password")) or \
+            self.checks["backup.encrypt"].isChecked() != (get_setting(self.ctx.con, "backup.encrypt") == "1")
+        if changed:
+            QMessageBox.information(self, "Datensicherung", "Die Einstellungen zur Datensicherung wurden geändert. "
+                                                            "Bitte zuerst „Speichern“.")
+        return not changed
+
     def _profile_changed(self, *_):
-        self.hottgenroth_box.setVisible(PROFILES[self.profile.currentData()].hottgenroth)
+        hottgenroth = PROFILES[self.profile.currentData()].hottgenroth
+        self.hottgenroth_box.setVisible(hottgenroth)
+        # ohne Hottgenroth-Anbindung enthält der Reiter nur noch die Programm-Updates
+        self.tabs.setTabText(self.updates_tab, "Schnittstellen und Updates" if hottgenroth else "Programm-Updates")
 
     def pick_logo(self):
         p, _ = QFileDialog.getOpenFileName(self, "Logo wählen", "", "Bilder (*.png *.jpg *.jpeg)")
@@ -612,6 +677,7 @@ class SettingsPage(QWidget):
             values += [(k, "1" if c.isChecked() else "0") for k, c in self.checks.items()]
             values += number_formats
             for key, v in values + [("company.logo_size", self.logo_size.currentData()),
+                                    ("datev.kontenrahmen", self.chart.currentData()),
                                     ("tax.mode", self.tax_mode.currentData()), ("ku.basis", self.ku_basis.currentData()),
                            ("invoice.girocode", "1" if self.girocode.isChecked() else "0"),
                            ("invoice.zugferd_default", "1" if self.zugferd.isChecked() else "0"),

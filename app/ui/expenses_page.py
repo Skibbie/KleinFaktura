@@ -70,8 +70,9 @@ class ExpenseDialog(GuardedDialog, QDialog):
         self.description = QLineEdit(self.exp.get("description", ""))
         self.description.setPlaceholderText("z.B. Jahreswartung Fachsoftware")
         self.category = QComboBox()
+        self.chart = expenses.chart(ctx.con)
         for c in expenses.selectable_categories(self.exp.get("category")):
-            self.category.addItem(c.label, c.key)
+            self.category.addItem(c.choice_label(self.chart), c.key)
         self.category.setCurrentIndex(max(self.category.findData(self.exp.get("category", "uebrige")), 0))
         self.category.currentIndexChanged.connect(self._category_changed)
         self.category.activated.connect(lambda *_: setattr(self, "_category_chosen", True))  # nur echte Auswahl
@@ -110,6 +111,9 @@ class ExpenseDialog(GuardedDialog, QDialog):
         f.addRow("Beschreibung", self.description)
         f.addRow("Kategorie", self.category)
         f.addRow("", self.cat_hint)
+        self.chart_lbl = QLabel(expenses.chart_hint(ctx.con))
+        self.chart_lbl.setObjectName("muted")
+        f.addRow("", self.chart_lbl)
         self.row_amount = (QLabel("Betrag brutto €"), self.amount)
         f.addRow(*self.row_amount)
         self.row_vat = (QLabel("USt auf dem Beleg"), self.vat)
@@ -157,7 +161,8 @@ class ExpenseDialog(GuardedDialog, QDialog):
 
     def _category_changed(self, *_):
         c = CAT[self.category.currentData()]
-        self.cat_hint.setText(f"EÜR: {c.area}" + (f" ({c.accounts})" if c.accounts else "") + (f". {c.hint}" if c.hint else ""))
+        hint = c.hint_for(self.chart)
+        self.cat_hint.setText(f"EÜR: {c.area}" + (f". {hint}" if hint else ""))
         is_km = c.kind == "km"
         for w in self.row_amount + self.row_vat:
             w.setVisible(not is_km)
@@ -312,7 +317,7 @@ class BankImportDialog(QDialog):
             self.table.setItem(i, 4, item(fmt_eur(r.amount_cents), align_right=True))
             cb = QComboBox()
             for c in expenses.selectable_categories():
-                cb.addItem(c.label, c.key)
+                cb.addItem(c.choice_label(expenses.chart(self.ctx.con)), c.key)
             cb.setCurrentIndex(max(cb.findData(r.category), 0))
             self.table.setCellWidget(i, 5, cb)
             self.combos.append(cb)
@@ -386,7 +391,15 @@ class ExpensesPage(QWidget):
         ctx.listeners.append(self.reload)
         self.reload()
 
+    def _relabel_categories(self):
+        """Kontonummern in der Filterauswahl passend zum eingestellten Kontenrahmen (auch nach einem Wechsel)."""
+        ch = expenses.chart(self.ctx.con)
+        for i in range(1, self.cat.count()):
+            self.cat.setItemText(i, CAT[self.cat.itemData(i)].choice_label(ch))
+        self.cat.setToolTip(expenses.chart_hint(self.ctx.con))
+
     def reload(self, *_):
+        self._relabel_categories()
         rows = expenses.list_expenses(self.ctx.con, self.year.currentData(), self.search.text().strip(), self.cat.currentData())
         self.table.setRowCount(0)
         total = missing = 0
@@ -481,7 +494,7 @@ class EuerPage(QWidget):
         intro.setWordWrap(True)
         lay.addWidget(intro)
 
-        self.table = make_table(["Übertragen", "Bereich in der Anlage EÜR", "Konto (SKR03)", "Betrag", "Belege", "Hinweis"],
+        self.table = make_table(["Übertragen", "Bereich in der Anlage EÜR", "Konto", "Betrag", "Belege", "Hinweis"],
                                 stretch_col=5)
         self.table.itemChanged.connect(self._done_changed)
         lay.addWidget(self.table)
@@ -516,12 +529,12 @@ class EuerPage(QWidget):
         if get_setting(self.ctx.con, "tax.mode") == "kleinunternehmer":
             self.intro.setText("Diese Summen übertragen Sie in Ihrer Steuersoftware in die Anlage EÜR. Haken Sie ab, "
                                "was übertragen ist. Ausgaben sind Bruttobeträge, weil Kleinunternehmer keine Vorsteuer "
-                               "abziehen.")
+                               "abziehen. " + expenses.chart_hint(self.ctx.con) + ".")
         else:
             self.intro.setText("Diese Summen übertragen Sie in Ihrer Steuersoftware in die Anlage EÜR. Achtung: Bei "
                                "Regelbesteuerung sind Umsatzsteuer und Vorsteuer hier nicht getrennt ausgewiesen, "
                                "Ausgaben und Abschreibungen sind Bruttobeträge (eingeschränkte Unterstützung) – bitte mit "
-                               "dem Steuerberater abstimmen.")
+                               "dem Steuerberater abstimmen. " + expenses.chart_hint(self.ctx.con) + ".")
         y = self.year.currentData()
         v = expenses.euer_values(self.ctx.con, y)
         self.values = v
@@ -529,7 +542,7 @@ class EuerPage(QWidget):
         self.table.setRowCount(0)
         rows = [("einnahmen", "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", "", v["income_cents"], "",
                  "Zahlungseingänge des Jahres (Zufluss)")]
-        rows += [(a.key, a.area, a.accounts, a.amount_cents, str(a.count), a.note) for a in v["areas"]]
+        rows += [(a.key, a.area, a.account, a.amount_cents, str(a.count), a.note) for a in v["areas"]]
         for key, area, accounts, cents, n, note in rows:
             r = self.table.rowCount()
             self.table.insertRow(r)
@@ -579,7 +592,7 @@ class EuerPage(QWidget):
         from app.services import export
         v = self.values
         summary = [["Betriebseinnahmen (Kleinunternehmer)", "", to_decimal(v["income_cents"]) / 100]]
-        summary += [[a.area, a.accounts, to_decimal(a.amount_cents) / 100, a.note] for a in v["areas"]]
+        summary += [[a.area, a.account, to_decimal(a.amount_cents) / 100, a.note] for a in v["areas"]]
         summary += [["Betriebsausgaben abziehbar", "", to_decimal(v["expense_cents"]) / 100],
                     ["Gewinn", "", to_decimal(v["profit_cents"]) / 100]]
         detail = [[fmt_date(e["exp_date"]), e["supplier"], e["description"], CAT[e["category"]].area if e["category"] in CAT else e["category"],
@@ -587,7 +600,7 @@ class EuerPage(QWidget):
                   for e in reversed(expenses.list_expenses(self.ctx.con, y))]
         from app.services import trips
         try:
-            export.write_xlsx(Path(p), {"EÜR-Werte": (["Bereich", "Konto (SKR03)", "Betrag", "Hinweis"], summary),
+            export.write_xlsx(Path(p), {"EÜR-Werte": (["Bereich", f"Konto ({v['chart']})", "Betrag", "Hinweis"], summary),
                                         "Ausgaben": (["Datum", "Lieferant", "Beschreibung", "Bereich", "Betrag", "Beleg"], detail),
                                         "Fahrten": (trips.EXPORT_HEADER, trips.rows_for_export(self.ctx.con, y))})
             open_file(p)

@@ -59,7 +59,7 @@ def test_datev_books_fees_to_separate_account(con, tmp_path):
     payments.add_payment(con, doc["id"], "2025-12-01", 10500)
     text = export.export_datev(con, tmp_path / "datev.csv", 2025).read_bytes().decode("cp1252")
     rows = [r.split(";") for r in text.splitlines()[2:]]
-    assert [(r[0], r[7]) for r in rows] == [("100,00", "8195"), ("5,00", "2700")]
+    assert [(r[0], r[7]) for r in rows] == [("100,00", "8192"), ("5,00", "2700")]
 
 
 def test_repeated_dunning_same_day_keeps_archived_pdf(con):
